@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from cryptography import x509
+from cryptography.hazmat.primitives.asymmetric import mldsa
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from dotenv import dotenv_values
 
@@ -233,7 +234,15 @@ def test_cert_never_expires():
         x509.DNSName
     ) == [T]
     key = load_pem_private_key(key_pem.encode(), None)
-    assert key.public_key().public_numbers() == cert.public_key().public_numbers()
+    assert key.public_key() == cert.public_key()
+
+
+def test_cert_is_ml_dsa_65():
+    cert_pem, key_pem = certs.make_cert(T)
+    cert = x509.load_pem_x509_certificate(cert_pem.encode())
+    assert isinstance(cert.public_key(), mldsa.MLDSA65PublicKey)
+    cert.verify_directly_issued_by(cert)
+    assert load_pem_private_key(key_pem.encode(), None).public_key() == cert.public_key()
 
 
 def test_init_concurrent(bridge):
@@ -249,7 +258,7 @@ def test_init_concurrent(bridge):
     assert Path(".env").read_text().count("FRPS_TOKEN=") == 1
     cert = x509.load_pem_x509_certificate(Path("tls/frps.crt").read_bytes())
     key = load_pem_private_key(Path("tls/frps.key").read_bytes(), None)
-    assert key.public_key().public_numbers() == cert.public_key().public_numbers()
+    assert key.public_key() == cert.public_key()
 
 
 def test_init_domain_change_fails(inited, capsys):

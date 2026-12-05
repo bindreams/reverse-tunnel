@@ -61,8 +61,8 @@ jobs:
           path: dist
           if-no-files-found: error
 
-  # A throwaway ML-DSA-65 certificate, shaped as server/ctl/certs.py's make_cert, for the checks' frps. Made once on
-  # Linux: the lock has no cryptography wheel for Intel macOS.
+  # A throwaway bridge certificate from server/ctl/certs.py's make_cert, for the checks' frps. Made once on Linux: the
+  # lock has no cryptography wheel for Intel macOS.
   handshake-cert:
     name: Handshake certificate
     runs-on: ubuntu-latest
@@ -75,36 +75,13 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir cert
-          uv run --project server --locked python - cert tunnel.example.test <<'EOF'
+          uv run --project server --locked python -c '
           import sys
-          from datetime import UTC, datetime, timedelta
-          from pathlib import Path
-
-          from cryptography import x509
-          from cryptography.hazmat.primitives import serialization
-          from cryptography.hazmat.primitives.asymmetric import mldsa
-          from cryptography.x509.oid import NameOID
-
-          out, domain = Path(sys.argv[1]), sys.argv[2]
-          key = mldsa.MLDSA65PrivateKey.generate()
-          name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, domain)])
-          cert = (
-              x509.CertificateBuilder()
-              .subject_name(name)
-              .issuer_name(name)
-              .public_key(key.public_key())
-              .serial_number(x509.random_serial_number())
-              .not_valid_before(datetime.now(UTC) - timedelta(days=1))
-              .not_valid_after(datetime(9999, 12, 31, 23, 59, 59))
-              .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
-              .add_extension(x509.SubjectAlternativeName([x509.DNSName(domain)]), critical=False)
-              .sign(key, None)
-          )
-          (out / "bridge.pem").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
-          (out / "bridge.key").write_bytes(
-              key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
-          )
-          EOF
+          from ctl.certs import make_cert
+          cert, key = make_cert(sys.argv[2])
+          open(f"{sys.argv[1]}/bridge.pem", "w").write(cert)
+          open(f"{sys.argv[1]}/bridge.key", "w").write(key)
+          ' cert tunnel.example.test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: handshake-cert
