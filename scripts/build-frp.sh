@@ -2,6 +2,7 @@
 # Builds frp from the Go module proxy with the pinned Go and packs it in upstream's archive layout.
 #
 # Usage: build-frp.sh <out-dir>
+#        build-frp.sh --pins   prints frp_version, go_version and frp_sum as name=value lines, and nothing else
 # Writes the five archives, each with frp's LICENSE (Apache-2.0 asks for it), and SHA256SUMS (archives only) into
 # <out-dir>. Needs the pinned Go, bash 4.4+, GNU tar, gzip, zip and sha256sum. Fails if the module's sum is not the pinned one.
 set -euo pipefail
@@ -90,8 +91,13 @@ pack() {
 
 main() {
     if [[ $# -ne 1 ]]; then
-        echo "usage: $0 <out-dir>" >&2
+        echo "usage: $0 <out-dir> | --pins" >&2
         exit 2
+    fi
+    if [[ "$1" == --pins ]]; then
+        printf '%s
+' "frp_version=$frp_version" "go_version=$go_version" "frp_sum=$frp_sum"
+        return
     fi
     mkdir -p "$1"
     out="$(cd "$1" && pwd)"

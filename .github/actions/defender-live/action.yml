@@ -8,6 +8,8 @@ runs:
       shell: pwsh
       run: |
         Set-MpPreference -DisableRealtimeMonitoring $false
+        # If the wait below never ends, this says why (passive mode, tamper protection).
+        Get-MpComputerStatus | Format-List AMRunningMode, IsTamperProtected, RealTimeProtectionEnabled
         while (-not (Get-MpComputerStatus).RealTimeProtectionEnabled) { }
         Get-MpComputerStatus | Format-List AntivirusEnabled, RealTimeProtectionEnabled, IoavProtectionEnabled
     - name: Remove every Defender exclusion
