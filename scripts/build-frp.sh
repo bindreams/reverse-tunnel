@@ -95,8 +95,7 @@ main() {
         exit 2
     fi
     if [[ "$1" == --pins ]]; then
-        printf '%s
-' "frp_version=$frp_version" "go_version=$go_version" "frp_sum=$frp_sum"
+        printf '%s\n' "frp_version=$frp_version" "go_version=$go_version" "frp_sum=$frp_sum"
         return
     fi
     mkdir -p "$1"
