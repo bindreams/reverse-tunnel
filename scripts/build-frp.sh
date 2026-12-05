@@ -2,8 +2,8 @@
 # Builds frp from the Go module proxy with Go 1.27.4 and packs it in upstream's archive layout.
 #
 # Usage: build-frp.sh <out-dir>
-# Writes the five archives and SHA256SUMS (archives only) into <out-dir>. Needs Go 1.27.4, GNU tar, gzip, zip and
-# sha256sum. Fails if the module's sum is not the pinned one.
+# Writes the five archives, each with frp's LICENSE (Apache-2.0 asks for it), and SHA256SUMS (archives only) into
+# <out-dir>. Needs Go 1.27.4, GNU tar, gzip, zip and sha256sum. Fails if the module's sum is not the pinned one.
 set -euo pipefail
 
 frp_module=github.com/fatedier/frp
@@ -63,7 +63,8 @@ pack() {
     local stage="$work/stage/$name"
     mkdir -p "$stage"
     chmod 755 "$stage"
-    local files=()
+    install -m 644 "$license" "$stage/LICENSE"
+    local files=("$name/LICENSE")
     local bin
     for bin in "$@"; do
         install -m 755 "$bin" "$stage/"
@@ -101,6 +102,11 @@ main() {
 
     check_go
     check_sum
+    license="$GOMODCACHE/$frp_module@v$frp_version/LICENSE"
+    if [[ ! -s "$license" ]]; then
+        echo "error: no LICENSE at $license" >&2
+        exit 1
+    fi
 
     archives=()
     local target

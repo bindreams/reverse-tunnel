@@ -285,6 +285,16 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Full history so the ancestry check can resolve origin/main.
+          fetch-depth: 0
+
+      # `workflow_dispatch` accepts --ref, so without this a draft can be built from unmerged code.
+      - name: Verify the release commit is on main
+        env:
+          SHA: ${{ github.sha }}
+        shell: bash
+        run: bash .github/scripts/assert-on-main.sh "$SHA"
 
       - name: Tag from the revision
         id: tag
