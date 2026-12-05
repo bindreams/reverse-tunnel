@@ -41,9 +41,9 @@ Setting up a system-wide reverse tunnel service.
   Config is saved to: /etc/reverse-tunnel/config.yaml
 Hostname [minicooper]:
 Join code (run `uv run ctl join-code` on the bridge; an empty line gives up):
-Downloading frpc v0.71.1...
+Downloading frpc v0.71.1-go1.27.4...
 Applying the changes; if you are connected through this tunnel, the connection drops now...
-Reverse-tunnel v0.1.1 has been installed!
+Reverse-tunnel v0.1.3 has been installed!
 ```
 
 Each step that can take a while, such as the download of frpc, is announced by a line ending in `...` before it starts.
@@ -241,7 +241,7 @@ $ sudo reverse-tunnel upgrade
 Checking for a new version...
 Downloading v0.1.1...
 Applying the changes; if you are connected through this tunnel, the connection drops now...
-Reverse-tunnel v0.1.1 has been installed!
+Reverse-tunnel v0.1.3 has been installed!
 ```
 
 A version that passes the check and cannot carry SSH locks a tunnel-only host out until someone is at the machine.
