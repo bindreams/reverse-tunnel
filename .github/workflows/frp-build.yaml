@@ -15,11 +15,10 @@ on:
     paths:
       - scripts/build-frp.sh
       - .github/workflows/frp-build.yaml
-
-env:
-  # Also pinned in scripts/build-frp.sh, which fails on another Go; the checks fail on other archive names.
-  FRP_VERSION: 0.71.1
-  GO_VERSION: 1.27.4
+      - .github/actions/defender-live/**
+      - .github/scripts/**
+      - server/pyproject.toml
+      - server/uv.lock
 
 # One dispatch at a time: GitHub lets two drafts share a tag, so concurrent runs could both pass the absence checks.
 concurrency:
@@ -34,12 +33,31 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      frp_version: ${{ steps.pins.outputs.frp_version }}
+      go_version: ${{ steps.pins.outputs.go_version }}
+      frp_sum: ${{ steps.pins.outputs.frp_sum }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      # The script pins what it builds; the tag, the notes and the archive names follow it.
+      - name: Read the pins from the script
+        id: pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in frp_version go_version frp_sum; do
+              value="$(sed -n "s/^$name='\{0,1\}\([^']*\)'\{0,1\}\$/\1/p" scripts/build-frp.sh)"
+              if [[ -z "$value" ]]; then
+                  echo "::error::no $name= line in scripts/build-frp.sh"
+                  exit 1
+              fi
+              echo "$name=$value" >> "$GITHUB_OUTPUT"
+          done
+
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version: ${{ steps.pins.outputs.go_version }}
           cache: false
 
       - name: Build and pack
@@ -74,48 +92,13 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
-      NAME: frp_0.71.1-go1.27.4_${{ matrix.target }}
+      NAME: frp_${{ needs.build.outputs.frp_version }}-go${{ needs.build.outputs.go_version }}_${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # As ci.yaml's `defender` job: Defender live with no exclusions before the zip lands, so that it scans it.
-      - name: Turn real-time protection on
+      # Defender live with no exclusions before the zip lands, so that it scans it.
+      - uses: ./.github/actions/defender-live
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          Set-MpPreference -DisableRealtimeMonitoring $false
-          while (-not (Get-MpComputerStatus).RealTimeProtectionEnabled) { }
-          if (-not (Get-MpComputerStatus).RealTimeProtectionEnabled) { throw 'real-time protection is off' }
-          Get-MpComputerStatus | Format-List AntivirusEnabled, RealTimeProtectionEnabled, IoavProtectionEnabled
-      - name: Remove every Defender exclusion
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $pref = Get-MpPreference
-          if ($pref.ExclusionPath) { Remove-MpPreference -ExclusionPath $pref.ExclusionPath }
-          if ($pref.ExclusionExtension) { Remove-MpPreference -ExclusionExtension $pref.ExclusionExtension }
-          if ($pref.ExclusionProcess) { Remove-MpPreference -ExclusionProcess $pref.ExclusionProcess }
-          $pref = Get-MpPreference
-          $pref | Format-List ExclusionPath, ExclusionExtension, ExclusionProcess
-          if ($pref.ExclusionPath -or $pref.ExclusionExtension -or $pref.ExclusionProcess) { throw 'exclusions remain' }
-      - name: Defender blocks the EICAR test file in the workspace
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          # Split so that this file does not trip Defender.
-          $eicar = Join-Path $env:GITHUB_WORKSPACE 'eicar.com'
-          try {
-            Set-Content -Path $eicar -NoNewline -Value ('X5O!P%@AP[4\PZX54(P^)7CC)7}' + '$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*')
-          } catch {
-            Write-Output "write refused: $($_.Exception.Message)"
-          }
-          Get-MpComputerStatus | Format-List AMServiceEnabled, AMRunningMode, OnAccessProtectionEnabled, RealTimeProtectionEnabled, BehaviorMonitorEnabled, IsTamperProtected, AntivirusSignatureVersion
-          Get-Service WinDefend | Format-List Name, Status
-          if (-not (Test-Path $eicar)) { throw 'the EICAR file was removed on write, before the read' }
-          Get-Content -Path $eicar -ErrorAction Continue
-          while ((Test-Path $eicar) -and -not (Get-MpThreatDetection | Where-Object { $_.Resources -like '*eicar.com*' })) { }
-          Get-MpThreatDetection | Format-List ThreatID, Resources, ActionSuccess
-          if (-not (Get-MpThreatDetection | Where-Object { $_.Resources -like '*eicar.com*' })) { throw 'no EICAR detection' }
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -245,8 +228,10 @@ jobs:
               "$RUNNER_TEMP/frpc.toml" > "$dir/frpc.toml"
           cat "$dir/frpc.toml"
 
-          # Waits until `log` holds `pattern`; fails if process `pid` exits first.
-          wait_for_log() {
+          # Waits until `log` holds `pattern`; fails if process `pid` exits first. A subshell without xtrace, so that
+          # the spin does not trace every pass.
+          wait_for_log() (
+              set +x
               local pid="$1" log="$2" pattern="$3"
               while true; do
                   local alive=yes
@@ -262,7 +247,7 @@ jobs:
                       return 1
                   fi
               done
-          }
+          )
 
           bin="frp/$NAME"
           "$bin/frps" -c "$dir/frps.toml" > "$dir/frps.log" 2>&1 &
@@ -276,10 +261,14 @@ jobs:
 
   release:
     name: Create draft release
-    needs: check
+    needs: [build, check]
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      FRP_VERSION: ${{ needs.build.outputs.frp_version }}
+      GO_VERSION: ${{ needs.build.outputs.go_version }}
+      FRP_SUM: ${{ needs.build.outputs.frp_sum }}
     permissions:
       # `write` also lets `gh release view` see drafts.
       contents: write
@@ -337,7 +326,7 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS)
           notes="frp $FRP_VERSION built with Go $GO_VERSION, whose crypto/x509 and TLS 1.3 accept ML-DSA certificates; \
           official frp builds use Go 1.26, which does not. Source: module github.com/fatedier/frp@v$FRP_VERSION from \
-          the Go module proxy, sum h1:ZxKvRjQO19Y6XAVGJh3kYHQ6Jp9LDoPhUEtSN79Txk4=. Built by scripts/build-frp.sh at \
+          the Go module proxy, sum $FRP_SUM. Built by scripts/build-frp.sh at \
           $SHA: CGO_ENABLED=0 go install -trimpath -ldflags \"-s -w\" -tags frpc,noweb (frps,noweb for frps)."
           URL="$(gh release create "$TAG" dist/* \
             --draft \

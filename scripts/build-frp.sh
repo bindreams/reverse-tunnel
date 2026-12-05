@@ -5,6 +5,8 @@
 # Writes the five archives, each with frp's LICENSE (Apache-2.0 asks for it), and SHA256SUMS (archives only) into
 # <out-dir>. Needs Go 1.27.4, GNU tar, gzip, zip and sha256sum. Fails if the module's sum is not the pinned one.
 set -euo pipefail
+# `build` runs in $(...), which does not inherit -e otherwise.
+shopt -s inherit_errexit
 
 frp_module=github.com/fatedier/frp
 frp_version=0.71.1
@@ -74,6 +76,8 @@ pack() {
     if [[ "$goos" == windows ]]; then
         # A zip stores local time from 1980 on.
         TZ=UTC touch -d '1980-01-01 00:00:00' "$stage"/*
+        # zip adds to an existing archive.
+        rm -f "$out/$name.zip"
         (cd "$work/stage" && TZ=UTC zip -X -q "$out/$name.zip" "${files[@]}")
         archives+=("$name.zip")
     else
