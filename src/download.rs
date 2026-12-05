@@ -21,7 +21,7 @@ pub const RELEASE_TARGETS: [&str; 5] = [
     "x86_64-pc-windows-msvc",
 ];
 
-const VERSION: &str = "0.71.1";
+const VERSION: &str = "0.71.1-go1.27.4";
 
 /// How long a download may deliver nothing before `fetch` gives up on it.
 pub(crate) const STALL: Duration = Duration::from_secs(60);
@@ -42,41 +42,41 @@ pub const PINS: &[Pin] = &[
         name: "frpc",
         version: VERSION,
         target: "x86_64-unknown-linux-gnu",
-        url: "https://github.com/fatedier/frp/releases/download/v0.71.1/frp_0.71.1_linux_amd64.tar.gz",
-        sha256: "1d9875210972a5d1a62b2dc4c48df45ab0af05d3ca1b5e494a014428259df803",
-        member: "frp_0.71.1_linux_amd64/frpc",
+        url: "https://github.com/bindreams/reverse-tunnel/releases/download/frp-v0.71.1-go1.27.4-1/frp_0.71.1-go1.27.4_linux_amd64.tar.gz",
+        sha256: "d8769e81b2f12e63846d3506d50c500abd0c75bad058d96c932ed534b0af3ea9",
+        member: "frp_0.71.1-go1.27.4_linux_amd64/frpc",
     },
     Pin {
         name: "frpc",
         version: VERSION,
         target: "aarch64-unknown-linux-gnu",
-        url: "https://github.com/fatedier/frp/releases/download/v0.71.1/frp_0.71.1_linux_arm64.tar.gz",
-        sha256: "8edf590b0c396fa42f9c147121a76af83cfc2002b08f5aef0ea1008c43482019",
-        member: "frp_0.71.1_linux_arm64/frpc",
+        url: "https://github.com/bindreams/reverse-tunnel/releases/download/frp-v0.71.1-go1.27.4-1/frp_0.71.1-go1.27.4_linux_arm64.tar.gz",
+        sha256: "578b014839b08f876c5d3cd1caff119e53ad793381ec0ea830ab0363f199c7a9",
+        member: "frp_0.71.1-go1.27.4_linux_arm64/frpc",
     },
     Pin {
         name: "frpc",
         version: VERSION,
         target: "x86_64-apple-darwin",
-        url: "https://github.com/fatedier/frp/releases/download/v0.71.1/frp_0.71.1_darwin_amd64.tar.gz",
-        sha256: "8acb59b6fb998cc8d209d1373d90bf70fa5ec3efeb4dfbc7bda6ce3abd78cb45",
-        member: "frp_0.71.1_darwin_amd64/frpc",
+        url: "https://github.com/bindreams/reverse-tunnel/releases/download/frp-v0.71.1-go1.27.4-1/frp_0.71.1-go1.27.4_darwin_amd64.tar.gz",
+        sha256: "a7225a01d10b713d1e98e1200c6fdf13db1a44b91f5f3700342bbdd69f161567",
+        member: "frp_0.71.1-go1.27.4_darwin_amd64/frpc",
     },
     Pin {
         name: "frpc",
         version: VERSION,
         target: "aarch64-apple-darwin",
-        url: "https://github.com/fatedier/frp/releases/download/v0.71.1/frp_0.71.1_darwin_arm64.tar.gz",
-        sha256: "d15d0324b99e14619c9aa46e37f6db588c06a09be4bc6f7948890b6b61077842",
-        member: "frp_0.71.1_darwin_arm64/frpc",
+        url: "https://github.com/bindreams/reverse-tunnel/releases/download/frp-v0.71.1-go1.27.4-1/frp_0.71.1-go1.27.4_darwin_arm64.tar.gz",
+        sha256: "58ec482e242d5c5c4317b54391caea1cefd6742d7616e8fb3ec00d351a63c444",
+        member: "frp_0.71.1-go1.27.4_darwin_arm64/frpc",
     },
     Pin {
         name: "frpc",
         version: VERSION,
         target: "x86_64-pc-windows-msvc",
-        url: "https://github.com/fatedier/frp/releases/download/v0.71.1/frp_0.71.1_windows_amd64.zip",
-        sha256: "b90074b2b6a1d792a7a40f085ac6d276bcab2d1bc60201f8a86ca53ce65ce821",
-        member: "frp_0.71.1_windows_amd64/frpc.exe",
+        url: "https://github.com/bindreams/reverse-tunnel/releases/download/frp-v0.71.1-go1.27.4-1/frp_0.71.1-go1.27.4_windows_amd64.zip",
+        sha256: "ec305484eae28445487fa35314e36d8d55f065bc5bb0f4f8f7fb1bd153795c91",
+        member: "frp_0.71.1-go1.27.4_windows_amd64/frpc.exe",
     },
 ];
 

@@ -1,17 +1,17 @@
 # syntax=docker/dockerfile:1
 
-# frps, pinned by SHA-256 per architecture
+# frps from this repository's Go 1.27.4 build of frp (its TLS accepts ML-DSA)
 FROM alpine:3.23 AS frp
 ARG TARGETARCH
 RUN <<-EOF
 	set -eu
 	case "$TARGETARCH" in
-	amd64) sha256=1d9875210972a5d1a62b2dc4c48df45ab0af05d3ca1b5e494a014428259df803 ;;
-	arm64) sha256=8edf590b0c396fa42f9c147121a76af83cfc2002b08f5aef0ea1008c43482019 ;;
+	amd64) sha256=d8769e81b2f12e63846d3506d50c500abd0c75bad058d96c932ed534b0af3ea9 ;;
+	arm64) sha256=578b014839b08f876c5d3cd1caff119e53ad793381ec0ea830ab0363f199c7a9 ;;
 	*) echo "no pinned frp for $TARGETARCH" >&2; exit 1 ;;
 	esac
-	dir="frp_0.71.1_linux_${TARGETARCH}"
-	wget -O frp.tar.gz "https://github.com/fatedier/frp/releases/download/v0.71.1/${dir}.tar.gz"
+	dir="frp_0.71.1-go1.27.4_linux_${TARGETARCH}"
+	wget -O frp.tar.gz "https://github.com/bindreams/reverse-tunnel/releases/download/frp-v0.71.1-go1.27.4-1/${dir}.tar.gz"
 	echo "$sha256  frp.tar.gz" | sha256sum -c -
 	tar -xzf frp.tar.gz -C /usr/local/bin --strip-components=1 "$dir/frps"
 EOF

@@ -202,7 +202,7 @@ fn ensure_can_ask(
         needed.push("a join code");
     }
     if needs_join || has_join {
-        flags.push("--join CODE".to_string());
+        flags.push("--join \"CODE\"".to_string());
     }
     bail!(
         "there is no terminal to ask on (stdin and stderr must both be terminals), so {} must be given: {}",
@@ -558,20 +558,46 @@ fn spawn_finish(exe: &Path, paths: &Paths) -> Result<Removal> {
     Ok(Removal(child))
 }
 
+/// `exe` as a single-quoted sh word, or `None` for a path that is not UTF-8 and so cannot be printed as it is.
+#[cfg(not(windows))]
+fn quoted_exe(exe: &Path) -> Option<String> {
+    Some(format!("'{}'", exe.to_str()?.replace('\'', r"'\''")))
+}
+
+/// `exe` as a single-quoted PowerShell string, so that `$` and backticks stay literal, with each quote PowerShell ends
+/// such a string at doubled; `None` for a path that is not Unicode and so cannot be printed as it is.
+#[cfg(windows)]
+fn quoted_exe(exe: &Path) -> Option<String> {
+    let mut quoted = String::from("'");
+    for c in exe.to_str()?.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            quoted.push(c);
+        }
+        quoted.push(c);
+    }
+    quoted.push('\'');
+    Some(quoted)
+}
+
 /// How to run `install` again with `flags`: by `exe`, the binary being run, with `sudo`.
 #[cfg(not(windows))]
 fn rerun_install(exe: &Path, flags: &[String]) -> String {
-    format!("run `sudo {} install {}`", exe.display(), flags.join(" "))
+    let flags = flags.join(" ");
+    match quoted_exe(exe) {
+        Some(exe) => format!("run `sudo {exe} install {flags}`"),
+        None => format!("run `install {flags}` with `sudo` and this binary"),
+    }
 }
 
-/// How to run `install` again with `flags`: by `exe`, the binary being run, in an elevated prompt.
+/// How to run `install` again with `flags`: by `exe`, the binary being run, in an elevated PowerShell. A join code
+/// spans many lines and can pass cmd.exe's 8,191-character limit; PowerShell takes both.
 #[cfg(windows)]
 fn rerun_install(exe: &Path, flags: &[String]) -> String {
-    format!(
-        "run `{} install {}` in an elevated prompt",
-        exe.display(),
-        flags.join(" ")
-    )
+    let flags = flags.join(" ");
+    match quoted_exe(exe) {
+        Some(exe) => format!("run `& {exe} install {flags}` in an elevated PowerShell"),
+        None => format!("run `install {flags}` with this binary in an elevated PowerShell"),
+    }
 }
 
 /// How to run `uninstall` again: by the installed binary, or by any `reverse-tunnel` binary once that is gone.
