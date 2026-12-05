@@ -558,22 +558,30 @@ fn spawn_finish(exe: &Path, paths: &Paths) -> Result<Removal> {
     Ok(Removal(child))
 }
 
-/// How to run `install` again with `flags`: by `exe`, the binary being run, with `sudo`. The path is single-quoted.
+/// How to run `install` again with `flags`: by `exe`, the binary being run, with `sudo`. The path is single-quoted; one
+/// that is not UTF-8 cannot be printed as it is, so the command leaves it out.
 #[cfg(not(windows))]
 fn rerun_install(exe: &Path, flags: &[String]) -> String {
-    let exe = exe.display().to_string().replace('\'', r"'\''");
-    format!("run `sudo '{exe}' install {}`", flags.join(" "))
+    let flags = flags.join(" ");
+    match exe.to_str() {
+        Some(exe) => format!("run `sudo '{}' install {flags}`", exe.replace('\'', r"'\''")),
+        None => format!("run `install {flags}` with `sudo` and this binary"),
+    }
 }
 
 /// How to run `install` again with `flags`: by `exe`, the binary being run, in an elevated PowerShell. A join code
-/// spans many lines and can pass cmd.exe's 8,191-character limit; PowerShell takes both.
+/// spans many lines and can pass cmd.exe's 8,191-character limit; PowerShell takes both. The path is single-quoted, so
+/// that `$` and backticks stay literal; one that is not Unicode cannot be printed as it is, so the command leaves it out.
 #[cfg(windows)]
 fn rerun_install(exe: &Path, flags: &[String]) -> String {
-    format!(
-        "run `& \"{}\" install {}` in an elevated PowerShell",
-        exe.display(),
-        flags.join(" ")
-    )
+    let flags = flags.join(" ");
+    match exe.to_str() {
+        Some(exe) => format!(
+            "run `& '{}' install {flags}` in an elevated PowerShell",
+            exe.replace('\'', "''")
+        ),
+        None => format!("run `install {flags}` with this binary in an elevated PowerShell"),
+    }
 }
 
 /// How to run `uninstall` again: by the installed binary, or by any `reverse-tunnel` binary once that is gone.

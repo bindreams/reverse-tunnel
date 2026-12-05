@@ -332,6 +332,17 @@ fn the_command_quotes_a_binary_path_with_a_space_or_a_quote() {
 }
 
 #[test]
+fn a_binary_path_that_is_not_utf8_gets_a_command_without_it() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let flags = ["--join \"CODE\"".to_string()];
+    assert_eq!(
+        rerun_install(Path::new(OsStr::from_bytes(b"/home/caf\xe9/reverse-tunnel")), &flags),
+        r#"run `install --join "CODE"` with `sudo` and this binary"#
+    );
+}
+
+#[test]
 fn a_configured_host_without_its_bridge_files_asks_only_for_the_join_code() {
     let machine = Machine::new();
     machine.settings(Some("myhost"), Some(CODE));

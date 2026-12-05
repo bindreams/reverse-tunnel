@@ -578,11 +578,31 @@ fn the_command_calls_a_binary_path_with_a_space_through_the_call_operator() {
     let flags = ["--join \"CODE\"".to_string()];
     assert_eq!(
         rerun_install(Path::new(r"C:\Users\Jane Doe\Downloads\reverse-tunnel.exe"), &flags),
-        r#"run `& "C:\Users\Jane Doe\Downloads\reverse-tunnel.exe" install --join "CODE"` in an elevated PowerShell"#
+        r#"run `& 'C:\Users\Jane Doe\Downloads\reverse-tunnel.exe' install --join "CODE"` in an elevated PowerShell"#
     );
 }
 
-// The code is wrapped over many lines and passes 8,191 characters: PowerShell takes it, cmd.exe does not.
+#[test]
+fn the_command_keeps_dollar_signs_backticks_and_quotes_in_the_binary_path_literal() {
+    let flags = ["--join \"CODE\"".to_string()];
+    assert_eq!(
+        rerun_install(Path::new(r"C:\Tools\rt$new`x\it's\reverse-tunnel.exe"), &flags),
+        r#"run `& 'C:\Tools\rt$new`x\it''s\reverse-tunnel.exe' install --join "CODE"` in an elevated PowerShell"#
+    );
+}
+
+#[test]
+fn a_binary_path_that_is_not_unicode_gets_a_command_without_it() {
+    use std::os::windows::ffi::OsStringExt;
+    let mut path = OsString::from(r"C:\Tools\");
+    path.push(OsString::from_wide(&[0xD800]));
+    let flags = ["--join \"CODE\"".to_string()];
+    assert_eq!(
+        rerun_install(Path::new(&path), &flags),
+        r#"run `install --join "CODE"` with this binary in an elevated PowerShell"#
+    );
+}
+
 #[test]
 fn without_a_terminal_the_advice_runs_the_binary_in_an_elevated_powershell_with_the_flags_still_missing() {
     let err = format!(
@@ -592,7 +612,7 @@ fn without_a_terminal_the_advice_runs_the_binary_in_an_elevated_powershell_with_
     let exe = env::current_exe().unwrap();
     assert!(
         err.ends_with(&format!(
-            "so a join code must be given: run `& \"{}\" install --host myhost --join \"CODE\"` in an elevated PowerShell",
+            "so a join code must be given: run `& '{}' install --host myhost --join \"CODE\"` in an elevated PowerShell",
             exe.display()
         )),
         "{err}"
