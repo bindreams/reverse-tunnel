@@ -101,7 +101,8 @@ retry forever; uninstall them with `reverse-tunnel uninstall`.
 ## Rotating the certificate
 
 Hosts verify frps against `bridge.pem`, which may hold several certificates, so a rotation stages the new one and
-nobody is locked out.
+nobody is locked out. `make_cert` makes an ML-DSA-65 certificate; a bridge set up before v0.1.4 holds an ECDSA P-256
+one, and this rotation replaces it.
 
 1. Make the new pair, and trust it first:
 
@@ -110,15 +111,32 @@ nobody is locked out.
    cat tls/new.crt >> tls/trust.pem
    ```
 
-2. `uv run ctl join-code`, and run `sudo reverse-tunnel install --join "<code>"` on every host (on RHEL or Fedora, see
-   [Set up a host](../README.md#set-up-a-host)). Do not go on until every host has it.
-3. Switch frps:
-   `mv tls/new.key tls/frps.key && mv tls/new.crt tls/frps.crt && chmod 644 tls/frps.crt`, then
-   `docker compose restart reverse-tunnel-frps`. Hosts reconnect; check that each host has a `login` line since the
-   restart:
+2. `uv run ctl join-code`. On every host, run `sudo reverse-tunnel upgrade`, then
+   `sudo reverse-tunnel install --join "<code>"` (on RHEL or Fedora, see [Set up a host](../README.md#set-up-a-host)).
+   Do not go on until each host's `install` has ended with `Reverse-tunnel v0.1.4 has been installed!` or a later
+   version: a host runs the frpc of its reverse-tunnel version, and before v0.1.4 that is upstream's frpc, which cannot
+   check an ML-DSA certificate and is refused once frps switches.
+3. Keep the old pair, then switch frps:
+
+   ```sh
+   cp tls/frps.key tls/old.key && cp tls/frps.crt tls/old.crt
+   mv tls/new.key tls/frps.key && mv tls/new.crt tls/frps.crt && chmod 644 tls/frps.crt
+   docker compose restart reverse-tunnel-frps
+   ```
+
+   Hosts reconnect; check that each host has a `login` line since the restart:
    `frps=$(docker compose ps -aq reverse-tunnel-frps) && : "${frps:?no reverse-tunnel-frps container}" && docker compose logs --no-log-prefix --since "$(docker inspect -f '{{.State.StartedAt}}' "$frps")" reverse-tunnel-plugin | grep '^login '`
-   prints `login host='<name>'` for each one.
-4. Delete the old certificate from `tls/trust.pem`, leaving the new one. New join codes carry only that.
+   prints `login host='<name>'` for each one. If a host has none, switch back, bring that host to step 2's version,
+   and run this step again:
+
+   ```sh
+   mv tls/frps.key tls/new.key && mv tls/frps.crt tls/new.crt
+   mv tls/old.key tls/frps.key && mv tls/old.crt tls/frps.crt
+   docker compose restart reverse-tunnel-frps
+   ```
+
+4. Delete `tls/old.key` and `tls/old.crt`, and the old certificate from `tls/trust.pem`, leaving the new one. New join
+   codes carry only that.
 5. `uv run ctl join-code` again, and run `sudo reverse-tunnel install --join "<code>"` on every host again. Until a host
    has, it still trusts the old certificate. Only after step 4: a code made earlier still carries the old one. (On
    RHEL and Fedora, use the full path, as in step 2.)

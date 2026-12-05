@@ -16,7 +16,7 @@ host.
 On RHEL and Fedora, `sudo` does not look in `/usr/local/bin`, so `sudo reverse-tunnel` is "command not found": there,
 write `sudo /usr/local/bin/reverse-tunnel` wherever this README says `sudo reverse-tunnel`.
 
-**Linux** (with systemd) and **macOS**: download the binary for your system, then install.
+**Linux** (with systemd) and **macOS** 13 or later: download the binary for your system, then install.
 
 ```sh
 # Linux, x86_64 or aarch64
