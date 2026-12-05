@@ -16,6 +16,7 @@ on:
       - .github/workflows/frp-build.yaml
       - .github/actions/defender-live/**
       - .github/scripts/**
+      - server/ctl/**
       - server/pyproject.toml
       - server/testdata/bridge.pem
       - server/uv.lock

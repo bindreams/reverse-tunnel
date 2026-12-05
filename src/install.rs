@@ -558,17 +558,19 @@ fn spawn_finish(exe: &Path, paths: &Paths) -> Result<Removal> {
     Ok(Removal(child))
 }
 
-/// How to run `install` again with `flags`: by `exe`, the binary being run, with `sudo`.
+/// How to run `install` again with `flags`: by `exe`, the binary being run, with `sudo`. The path is single-quoted.
 #[cfg(not(windows))]
 fn rerun_install(exe: &Path, flags: &[String]) -> String {
-    format!("run `sudo {} install {}`", exe.display(), flags.join(" "))
+    let exe = exe.display().to_string().replace('\'', r"'\''");
+    format!("run `sudo '{exe}' install {}`", flags.join(" "))
 }
 
-/// How to run `install` again with `flags`: by `exe`, the binary being run, in an elevated prompt.
+/// How to run `install` again with `flags`: by `exe`, the binary being run, in an elevated PowerShell. A join code
+/// spans many lines and can pass cmd.exe's 8,191-character limit; PowerShell takes both.
 #[cfg(windows)]
 fn rerun_install(exe: &Path, flags: &[String]) -> String {
     format!(
-        "run `{} install {}` in an elevated prompt",
+        "run `& \"{}\" install {}` in an elevated PowerShell",
         exe.display(),
         flags.join(" ")
     )

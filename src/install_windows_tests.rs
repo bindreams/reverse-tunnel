@@ -574,7 +574,17 @@ fn a_binary_placed_with_no_pending_paths_needs_no_restart() {
 }
 
 #[test]
-fn without_a_terminal_the_advice_runs_the_binary_in_an_elevated_prompt_with_the_flags_still_missing() {
+fn the_command_calls_a_binary_path_with_a_space_through_the_call_operator() {
+    let flags = ["--join \"CODE\"".to_string()];
+    assert_eq!(
+        rerun_install(Path::new(r"C:\Users\Jane Doe\Downloads\reverse-tunnel.exe"), &flags),
+        r#"run `& "C:\Users\Jane Doe\Downloads\reverse-tunnel.exe" install --join "CODE"` in an elevated PowerShell"#
+    );
+}
+
+// The code is wrapped over many lines and passes 8,191 characters: PowerShell takes it, cmd.exe does not.
+#[test]
+fn without_a_terminal_the_advice_runs_the_binary_in_an_elevated_powershell_with_the_flags_still_missing() {
     let err = format!(
         "{:#}",
         ensure_can_ask(false, true, Some("myhost"), true, false).unwrap_err()
@@ -582,7 +592,7 @@ fn without_a_terminal_the_advice_runs_the_binary_in_an_elevated_prompt_with_the_
     let exe = env::current_exe().unwrap();
     assert!(
         err.ends_with(&format!(
-            "so a join code must be given: run `{} install --host myhost --join \"CODE\"` in an elevated prompt",
+            "so a join code must be given: run `& \"{}\" install --host myhost --join \"CODE\"` in an elevated PowerShell",
             exe.display()
         )),
         "{err}"

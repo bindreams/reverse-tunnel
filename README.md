@@ -63,6 +63,7 @@ For a script, pass `--host NAME` and `--join "CODE"`: a value given is not asked
 stderr are both terminals; otherwise a value that is needed and missing is an error that names the flags and gives the
 command to run, and `install` does not wait for input. It installs and starts the service. Keep the double quotes
 around the code: it spans several lines, and without the quotes the shell runs each line after the first as a command.
+On Windows, use PowerShell: `cmd.exe` ends a command at a line break and takes at most 8,191 characters.
 
 ```sh
 sudo ./reverse-tunnel install --host myhost --join "<the join code, as ctl prints it>"

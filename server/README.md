@@ -126,8 +126,9 @@ one, and this rotation replaces it.
 
    Hosts reconnect; check that each host has a `login` line since the restart:
    `frps=$(docker compose ps -aq reverse-tunnel-frps) && : "${frps:?no reverse-tunnel-frps container}" && docker compose logs --no-log-prefix --since "$(docker inspect -f '{{.State.StartedAt}}' "$frps")" reverse-tunnel-plugin | grep '^login '`
-   prints `login host='<name>'` for each one. If a host has none, switch back, bring that host to step 2's version,
-   and run this step again:
+   prints `login host='<name>'` for each one. frpc retries with growing pauses, so a host with no `login` line yet may
+   still be on its way; `reverse-tunnel status` on that host decides. If it shows `tls: handshake failure`, that host's
+   frpc cannot check the new certificate: switch back, bring the host to step 2's version, and run this step again:
 
    ```sh
    mv tls/frps.key tls/new.key && mv tls/frps.crt tls/new.crt

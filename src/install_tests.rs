@@ -294,7 +294,7 @@ fn a_new_host_without_a_terminal_names_both_missing_flags_in_a_command_that_runs
     let err = no_terminal_error(&Machine::new(), None, None);
     assert!(
         err.ends_with(&format!(
-            "so a host name and a join code must be given: run `sudo {} install --host NAME --join \"CODE\"`",
+            "so a host name and a join code must be given: run `sudo '{}' install --host NAME --join \"CODE\"`",
             exe.display()
         )),
         "{err}"
@@ -307,7 +307,7 @@ fn the_command_for_a_host_without_a_terminal_keeps_the_flags_already_given() {
     let err = no_terminal_error(&Machine::new(), Some("myhost"), None);
     assert!(
         err.ends_with(&format!(
-            "so a join code must be given: run `sudo {} install --host myhost --join \"CODE\"`",
+            "so a join code must be given: run `sudo '{}' install --host myhost --join \"CODE\"`",
             exe.display()
         )),
         "{err}"
@@ -315,10 +315,19 @@ fn the_command_for_a_host_without_a_terminal_keeps_the_flags_already_given() {
     let err = no_terminal_error(&Machine::new(), None, Some(CODE));
     assert!(
         err.ends_with(&format!(
-            "so a host name must be given: run `sudo {} install --host NAME --join \"CODE\"`",
+            "so a host name must be given: run `sudo '{}' install --host NAME --join \"CODE\"`",
             exe.display()
         )),
         "{err}"
+    );
+}
+
+#[test]
+fn the_command_quotes_a_binary_path_with_a_space_or_a_quote() {
+    let flags = ["--join \"CODE\"".to_string()];
+    assert_eq!(
+        rerun_install(Path::new("/home/a b/it's/reverse-tunnel"), &flags),
+        r#"run `sudo '/home/a b/it'\''s/reverse-tunnel' install --join "CODE"`"#
     );
 }
 
@@ -328,7 +337,7 @@ fn a_configured_host_without_its_bridge_files_asks_only_for_the_join_code() {
     machine.settings(Some("myhost"), Some(CODE));
     fs::remove_file(machine.paths.bridge_pem()).unwrap();
     let err = no_terminal_error(&machine, None, None);
-    assert!(err.contains("so a join code must be given: run `sudo"), "{err}");
+    assert!(err.contains("so a join code must be given: run `sudo '"), "{err}");
     assert!(err.ends_with(" install --join \"CODE\"`"), "{err}");
 }
 
