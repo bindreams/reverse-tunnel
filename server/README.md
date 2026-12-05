@@ -102,7 +102,8 @@ retry forever; uninstall them with `reverse-tunnel uninstall`.
 
 Hosts verify frps against `bridge.pem`, which may hold several certificates, so a rotation stages the new one and
 nobody is locked out. `make_cert` makes an ML-DSA-65 certificate; a bridge set up before v0.1.4 holds an ECDSA P-256
-one, and this rotation replaces it.
+one, and this rotation replaces it. Before rotating, [upgrade](#upgrade) the bridge to v0.1.4 or later, recreating
+`reverse-tunnel-frps`: an older frps cannot load an ML-DSA key, and step 3's restart keeps the frps image it has.
 
 1. Make the new pair, and trust it first:
 
@@ -112,10 +113,11 @@ one, and this rotation replaces it.
    ```
 
 2. `uv run ctl join-code`. On every host, run `sudo reverse-tunnel upgrade`, then
-   `sudo reverse-tunnel install --join "<code>"` (on RHEL or Fedora, see [Set up a host](../README.md#set-up-a-host)).
-   Do not go on until each host's `install` has ended with `Reverse-tunnel v0.1.4 has been installed!` or a later
-   version: a host runs the frpc of its reverse-tunnel version, and before v0.1.4 that is upstream's frpc, which cannot
-   check an ML-DSA certificate and is refused once frps switches.
+   `sudo reverse-tunnel install --join "<code>"` (on Windows, RHEL or Fedora, see
+   [Set up a host](../README.md#set-up-a-host)). Do not go on until `reverse-tunnel --version` on each host prints
+   0.1.4 or later: a host runs the frpc of its reverse-tunnel version, and before v0.1.4 that is upstream's frpc, which
+   cannot check an ML-DSA certificate and is refused once frps switches. Over the tunnel itself, the session drops when
+   `install` restarts the service, before its last lines arrive; reconnect and check the version.
 3. Keep the old pair, then switch frps:
 
    ```sh
@@ -124,13 +126,13 @@ one, and this rotation replaces it.
    docker compose restart reverse-tunnel-frps
    ```
 
-   `uv run ctl list` prints `presence <host> online since <time> UTC` for each connected host. A host online since after
-   the restart has connected with the new certificate; the restart's time, also in UTC, is
-   `docker inspect -f '{{.State.StartedAt}}' "$(docker compose ps -q reverse-tunnel-frps)"`. Go on to step 4 only once
-   every host is online since the restart, switched off (it took step 2's join code, so it connects when it is back),
-   or revoked. A host shown as `unknown` means frps did not answer: see [Footguns](#footguns), and run `ctl list` again.
-   frpc retries with growing pauses, so a host may take a while, and one still waiting cannot be told apart from one
-   frps refuses. Until step 4, switching back reconnects every host that trusts the old certificate:
+   frps keeps no sessions across a restart, so every host `uv run ctl list` shows as `online since` has connected with
+   the new certificate. Go on to step 4 only once every host is online, switched off (it took step 2's join code, so it
+   connects when it is back), or revoked. frpc waits at most about 20 seconds between attempts, so a running host still
+   offline a minute after the restart is being refused. `unknown` for every host means `ctl` could not get presence
+   from frps: run it again; if it stays, `docker compose ps -a` shows whether frps keeps restarting, and
+   `docker compose logs reverse-tunnel-frps` says why (see also [Footguns](#footguns)). Until step 4, switching back
+   reconnects every host that trusts the old certificate:
 
    ```sh
    mv tls/frps.key tls/new.key && mv tls/frps.crt tls/new.crt
@@ -141,8 +143,8 @@ one, and this rotation replaces it.
    Then redo step 2 on each host that was offline, and run this step again. Redoing step 2 fixes the usual causes:
    a frpc older than step 2's version (`tls: handshake failure`) and a host that did not take step 2's join code
    (`x509: certificate signed by unknown authority`). If a host stays offline after that, switch back, then read its
-   `frpc.log` (see [Verify](#verify)): it keeps the error from while frps was switched. Fix what it names, such as a
-   wrong clock, and run this step again.
+   `frpc.log`, or `frpc.log.1` if the log has rotated since (see [Verify](#verify)): it keeps the error from while frps
+   was switched. Fix what it names, such as a wrong clock, and run this step again.
 
 4. Delete `tls/old.key` and `tls/old.crt`, and the old certificate from `tls/trust.pem`, leaving the new one. New join
    codes carry only that.
