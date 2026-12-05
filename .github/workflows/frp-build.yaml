@@ -1,0 +1,339 @@
+name: frp build
+
+# frp built with a Go whose TLS accepts ML-DSA certificates; official frp builds use a Go that does not. A dispatch
+# builds, checks every platform, then creates a draft release, which the owner publishes. A pull request that changes
+# the build runs only the build and the checks.
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: "Release revision, a positive integer; published releases are immutable, so a redo takes the next"
+        required: true
+        default: "1"
+        type: string
+  pull_request:
+    paths:
+      - scripts/build-frp.sh
+      - .github/workflows/frp-build.yaml
+
+env:
+  # Also pinned in scripts/build-frp.sh, which fails on another Go; the checks fail on other archive names.
+  FRP_VERSION: 0.71.1
+  GO_VERSION: 1.27.4
+
+# One dispatch at a time: GitHub lets two drafts share a tag, so concurrent runs could both pass the absence checks.
+concurrency:
+  group: frp-build-${{ github.event_name == 'workflow_dispatch' && 'release' || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Build and pack
+        shell: bash
+        run: bash scripts/build-frp.sh dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: frp
+          path: dist
+          if-no-files-found: error
+
+  # Each target's frpc runs on its own platform. macos-26-intel is GitHub's Intel macOS runner.
+  check:
+    name: Check (${{ matrix.target }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux_amd64
+            runner: ubuntu-latest
+            handshake: true
+          - target: linux_arm64
+            runner: ubuntu-24.04-arm
+          - target: darwin_arm64
+            runner: macos-latest
+          - target: darwin_amd64
+            runner: macos-26-intel
+          - target: windows_amd64
+            runner: windows-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      NAME: frp_0.71.1-go1.27.4_${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # As ci.yaml's `defender` job: Defender live with no exclusions before the zip lands, so that it scans it.
+      - name: Turn real-time protection on
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          while (-not (Get-MpComputerStatus).RealTimeProtectionEnabled) { }
+          if (-not (Get-MpComputerStatus).RealTimeProtectionEnabled) { throw 'real-time protection is off' }
+          Get-MpComputerStatus | Format-List AntivirusEnabled, RealTimeProtectionEnabled, IoavProtectionEnabled
+      - name: Remove every Defender exclusion
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $pref = Get-MpPreference
+          if ($pref.ExclusionPath) { Remove-MpPreference -ExclusionPath $pref.ExclusionPath }
+          if ($pref.ExclusionExtension) { Remove-MpPreference -ExclusionExtension $pref.ExclusionExtension }
+          if ($pref.ExclusionProcess) { Remove-MpPreference -ExclusionProcess $pref.ExclusionProcess }
+          $pref = Get-MpPreference
+          $pref | Format-List ExclusionPath, ExclusionExtension, ExclusionProcess
+          if ($pref.ExclusionPath -or $pref.ExclusionExtension -or $pref.ExclusionProcess) { throw 'exclusions remain' }
+      - name: Defender blocks the EICAR test file in the workspace
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Split so that this file does not trip Defender.
+          $eicar = Join-Path $env:GITHUB_WORKSPACE 'eicar.com'
+          try {
+            Set-Content -Path $eicar -NoNewline -Value ('X5O!P%@AP[4\PZX54(P^)7CC)7}' + '$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*')
+          } catch {
+            Write-Output "write refused: $($_.Exception.Message)"
+          }
+          Get-MpComputerStatus | Format-List AMServiceEnabled, AMRunningMode, OnAccessProtectionEnabled, RealTimeProtectionEnabled, BehaviorMonitorEnabled, IsTamperProtected, AntivirusSignatureVersion
+          Get-Service WinDefend | Format-List Name, Status
+          if (-not (Test-Path $eicar)) { throw 'the EICAR file was removed on write, before the read' }
+          Get-Content -Path $eicar -ErrorAction Continue
+          while ((Test-Path $eicar) -and -not (Get-MpThreatDetection | Where-Object { $_.Resources -like '*eicar.com*' })) { }
+          Get-MpThreatDetection | Format-List ThreatID, Resources, ActionSuccess
+          if (-not (Get-MpThreatDetection | Where-Object { $_.Resources -like '*eicar.com*' })) { throw 'no EICAR detection' }
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: frp
+          path: dist
+
+      - name: Extract the zip in the workspace
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Expand-Archive -Path "dist\$env:NAME.zip" -DestinationPath frp
+      - name: Extract the archive
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir frp
+          tar -xzf "dist/$NAME.tar.gz" -C frp
+
+      # The config as src/frpc.rs renders it for the YAML in src/frpc_tests.rs.
+      - name: frpc verify accepts a rendered config
+        shell: bash
+        env:
+          RT_BRIDGE_TOKEN: bridge-token
+          RT_HOST_TOKEN: host-token
+        run: |
+          set -euxo pipefail
+          frpc="frp/$NAME/frpc"
+          ca_file="$RUNNER_TEMP/bridge.pem"
+          cp server/testdata/bridge.pem "$ca_file"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+              frpc="$frpc.exe"
+              ca_file="$(cygpath -w "$ca_file")"
+          fi
+          # A JSON string is a TOML basic string, as in render.
+          ca="$(jq -n --arg p "$ca_file" '$p')"
+
+          cat > "$RUNNER_TEMP/frpc.toml" <<EOF
+          serverAddr = "tunnel.example.test"
+          serverPort = 7000
+          user = "myhost"
+          loginFailExit = false
+          transport.protocol = "quic"
+          transport.tls.trustedCaFile = $ca
+          auth.token = "{{ .Envs.RT_BRIDGE_TOKEN }}"
+          metadatas.token = "{{ .Envs.RT_HOST_TOKEN }}"
+          log.to = "console"
+          log.level = "info"
+          log.disablePrintColor = true
+
+          [[proxies]]
+          name = "jellyfin"
+          type = "http"
+          localPort = 8096
+          customDomains = ["jellyfin.myhost.tunnel.example.test"]
+
+          [[proxies]]
+          name = "ssh"
+          type = "http"
+          localPort = 41234
+          customDomains = ["ssh.myhost.tunnel.example.test", "myhost.tunnel.example.test"]
+          EOF
+          cat "$RUNNER_TEMP/frpc.toml"
+
+          "$frpc" -v
+          "$frpc" verify -c "$RUNNER_TEMP/frpc.toml"
+
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        if: matrix.handshake
+
+      # frps with a certificate shaped as server/ctl/certs.py's make_cert, but ML-DSA-65. frpc dials 127.0.0.1 and
+      # checks the certificate's name through serverName, so that nothing depends on how `localhost` resolves.
+      - name: frpc logs in over QUIC to frps with an ML-DSA-65 certificate
+        if: matrix.handshake
+        shell: bash
+        env:
+          RT_BRIDGE_TOKEN: bridge-token
+          RT_HOST_TOKEN: host-token
+        run: |
+          set -euxo pipefail
+          dir="$RUNNER_TEMP/handshake"
+          mkdir "$dir"
+
+          uv run --project server --locked python - "$dir" tunnel.example.test <<'EOF'
+          import sys
+          from datetime import UTC, datetime, timedelta
+          from pathlib import Path
+
+          from cryptography import x509
+          from cryptography.hazmat.primitives import serialization
+          from cryptography.hazmat.primitives.asymmetric import mldsa
+          from cryptography.x509.oid import NameOID
+
+          out, domain = Path(sys.argv[1]), sys.argv[2]
+          key = mldsa.MLDSA65PrivateKey.generate()
+          name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, domain)])
+          cert = (
+              x509.CertificateBuilder()
+              .subject_name(name)
+              .issuer_name(name)
+              .public_key(key.public_key())
+              .serial_number(x509.random_serial_number())
+              .not_valid_before(datetime.now(UTC) - timedelta(days=1))
+              .not_valid_after(datetime(9999, 12, 31, 23, 59, 59))
+              .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+              .add_extension(x509.SubjectAlternativeName([x509.DNSName(domain)]), critical=False)
+              .sign(key, None)
+          )
+          (out / "bridge.pem").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+          (out / "bridge.key").write_bytes(
+              key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+          )
+          EOF
+
+          cat > "$dir/frps.toml" <<EOF
+          bindAddr = "127.0.0.1"
+          bindPort = 7000
+          quicBindPort = 7000
+          vhostHTTPPort = 18080
+          auth.token = "bridge-token"
+          transport.tls.force = true
+          transport.tls.certFile = "$dir/bridge.pem"
+          transport.tls.keyFile = "$dir/bridge.key"
+          EOF
+          sed -e 's/^serverAddr = .*/serverAddr = "127.0.0.1"/' \
+              -e 's/^loginFailExit = false$/loginFailExit = true/' \
+              -e "s|^transport.tls.trustedCaFile = .*|transport.tls.trustedCaFile = \"$dir/bridge.pem\"\ntransport.tls.serverName = \"tunnel.example.test\"|" \
+              "$RUNNER_TEMP/frpc.toml" > "$dir/frpc.toml"
+          cat "$dir/frpc.toml"
+
+          # Waits until `log` holds `pattern`; fails if process `pid` exits first.
+          wait_for_log() {
+              local pid="$1" log="$2" pattern="$3"
+              while true; do
+                  local alive=yes
+                  if ! kill -0 "$pid" 2>/dev/null; then
+                      alive=no
+                  fi
+                  if grep -q "$pattern" "$log"; then
+                      return 0
+                  fi
+                  if [[ "$alive" == no ]]; then
+                      echo "exited before '$pattern'" >&2
+                      cat "$dir"/*.log
+                      return 1
+                  fi
+              done
+          }
+
+          bin="frp/$NAME"
+          "$bin/frps" -c "$dir/frps.toml" > "$dir/frps.log" 2>&1 &
+          frps_pid=$!
+          wait_for_log "$frps_pid" "$dir/frps.log" 'frps started successfully'
+          "$bin/frpc" -c "$dir/frpc.toml" > "$dir/frpc.log" 2>&1 &
+          frpc_pid=$!
+          wait_for_log "$frpc_pid" "$dir/frpc.log" 'login to server success'
+          cat "$dir/frps.log" "$dir/frpc.log"
+          kill "$frpc_pid" "$frps_pid"
+
+  release:
+    name: Create draft release
+    needs: check
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # `write` also lets `gh release view` see drafts.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Tag from the revision
+        id: tag
+        env:
+          REVISION: ${{ inputs.revision }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$REVISION" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::revision must be a positive integer, got '$REVISION'"
+              exit 1
+          fi
+          echo "tag=frp-v$FRP_VERSION-go$GO_VERSION-$REVISION" >> "$GITHUB_OUTPUT"
+
+      - name: Fail if the tag or the release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash .github/scripts/assert-tag-absent.sh "$TAG"
+          bash .github/scripts/assert-release-absent.sh "$TAG"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: frp
+          path: dist
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS)
+          notes="frp $FRP_VERSION built with Go $GO_VERSION, whose crypto/x509 and TLS 1.3 accept ML-DSA certificates; \
+          official frp builds use Go 1.26, which does not. Source: module github.com/fatedier/frp@v$FRP_VERSION from \
+          the Go module proxy, sum h1:ZxKvRjQO19Y6XAVGJh3kYHQ6Jp9LDoPhUEtSN79Txk4=. Built by scripts/build-frp.sh at \
+          $SHA: CGO_ENABLED=0 go install -trimpath -ldflags \"-s -w\" -tags frpc,noweb (frps,noweb for frps)."
+          URL="$(gh release create "$TAG" dist/* \
+            --draft \
+            --latest=false \
+            --target "$SHA" \
+            --title "frp $FRP_VERSION built with Go $GO_VERSION" \
+            --notes "$notes")"
+          echo "Draft release created for commit $SHA:"
+          echo "  $URL"

@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# Builds frp from the Go module proxy with Go 1.27.4 and packs it in upstream's archive layout.
+#
+# Usage: build-frp.sh <out-dir>
+# Writes the five archives and SHA256SUMS (archives only) into <out-dir>. Needs Go 1.27.4, GNU tar, gzip, zip and
+# sha256sum. Fails if the module's sum is not the pinned one.
+set -euo pipefail
+
+frp_module=github.com/fatedier/frp
+frp_version=0.71.1
+go_version=1.27.4
+# The module zip's hash, as go.sum writes it. The zip holds frp's go.sum, so this pins every dependency too.
+frp_sum='h1:ZxKvRjQO19Y6XAVGJh3kYHQ6Jp9LDoPhUEtSN79Txk4='
+
+# <os> <arch> <tools...>
+targets=(
+    "linux amd64 frpc frps"
+    "linux arm64 frpc frps"
+    "darwin amd64 frpc"
+    "darwin arm64 frpc"
+    "windows amd64 frpc"
+)
+
+check_go() {
+    local version; version="$(go env GOVERSION)"
+    if [[ "$version" != "go$go_version" ]]; then
+        echo "error: need go$go_version, found $version" >&2
+        exit 1
+    fi
+}
+
+check_sum() {
+    local json; json="$(go mod download -json "$frp_module@v$frp_version")"
+    local sum; sum="$(sed -n 's/^[[:space:]]*"Sum": "\([^"]*\)",\{0,1\}$/\1/p' <<<"$json")"
+    if [[ "$sum" != "$frp_sum" ]]; then
+        echo "error: $frp_module@v$frp_version has sum '$sum', want '$frp_sum'" >&2
+        exit 1
+    fi
+}
+
+# Prints the path of the built binary. `go install` with no GOBIN keeps `mod github.com/fatedier/frp` in the build
+# info, and puts a cross-compiled binary in bin/<os>_<arch>/.
+build() {
+    local goos="$1" goarch="$2" tool="$3"
+    GOOS="$goos" GOARCH="$goarch" go install -trimpath -ldflags "-s -w" -tags "$tool,noweb" \
+        "$frp_module/cmd/$tool@v$frp_version" >&2
+
+    local dir="$GOPATH/bin"
+    if [[ "$goos/$goarch" != "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" ]]; then
+        dir="$dir/${goos}_${goarch}"
+    fi
+    local ext=""
+    if [[ "$goos" == windows ]]; then
+        ext=.exe
+    fi
+    echo "$dir/$tool$ext"
+}
+
+# Packs the binaries into <out>/<name>.zip on Windows, <out>/<name>.tar.gz elsewhere, with fixed metadata.
+pack() {
+    local goos="$1" name="$2"
+    shift 2
+    local stage="$work/stage/$name"
+    mkdir -p "$stage"
+    chmod 755 "$stage"
+    local files=()
+    local bin
+    for bin in "$@"; do
+        install -m 755 "$bin" "$stage/"
+        files+=("$name/$(basename "$bin")")
+    done
+
+    if [[ "$goos" == windows ]]; then
+        # A zip stores local time from 1980 on.
+        TZ=UTC touch -d '1980-01-01 00:00:00' "$stage"/*
+        (cd "$work/stage" && TZ=UTC zip -X -q "$out/$name.zip" "${files[@]}")
+        archives+=("$name.zip")
+    else
+        tar --sort=name --format=gnu --owner=0 --group=0 --numeric-owner --mtime=@0 \
+            -C "$work/stage" -cf - "$name" \
+            | gzip -n > "$out/$name.tar.gz"
+        archives+=("$name.tar.gz")
+    fi
+}
+
+main() {
+    if [[ $# -ne 1 ]]; then
+        echo "usage: $0 <out-dir>" >&2
+        exit 2
+    fi
+    mkdir -p "$1"
+    out="$(cd "$1" && pwd)"
+    work="$(mktemp -d)"
+    trap 'rm -rf -- "$work"' EXIT
+
+    export CGO_ENABLED=0 GOTOOLCHAIN=local
+    unset GOBIN
+    # A fresh GOPATH, so that bin/ holds only this run's builds; the module cache stays shared.
+    GOMODCACHE="$(go env GOMODCACHE)"
+    export GOMODCACHE GOPATH="$work/gopath"
+
+    check_go
+    check_sum
+
+    archives=()
+    local target
+    for target in "${targets[@]}"; do
+        local fields
+        read -ra fields <<<"$target"
+        local goos="${fields[0]}" goarch="${fields[1]}"
+        local bins=()
+        local tool
+        for tool in "${fields[@]:2}"; do
+            local bin; bin="$(build "$goos" "$goarch" "$tool")"
+            go version -m "$bin"
+            bins+=("$bin")
+        done
+        pack "$goos" "frp_${frp_version}-go${go_version}_${goos}_${goarch}" "${bins[@]}"
+    done
+
+    (cd "$out" && sha256sum "${archives[@]}" > SHA256SUMS)
+    cat "$out/SHA256SUMS"
+}
+
+main "$@"
