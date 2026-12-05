@@ -124,20 +124,22 @@ one, and this rotation replaces it.
    docker compose restart reverse-tunnel-frps
    ```
 
-   Hosts reconnect; check that each host has a `login` line since the restart:
-   `frps=$(docker compose ps -aq reverse-tunnel-frps) && : "${frps:?no reverse-tunnel-frps container}" && docker compose logs --no-log-prefix --since "$(docker inspect -f '{{.State.StartedAt}}' "$frps")" reverse-tunnel-plugin | grep '^login '`
-   prints `login host='<name>'` for each one. frpc retries with growing pauses, so a host with no `login` line yet may
-   still be on its way; `reverse-tunnel status` on that host decides. Run it on every host with no `login` line. If
-   any shows a TLS or certificate error, switch back (below), which brings back the hosts the old certificate served,
-   and fix each such host before running this step again. Redoing step 2 there fixes `tls: handshake failure` (its
-   frpc is older than step 2's version) and `x509: certificate signed by unknown authority` (it did not take step 2's
-   join code); any other error, such as a wrong clock, needs its own fix first. To switch back:
+   The restart drops every tunnel, so a host `uv run ctl list` shows as `online` has connected with the new
+   certificate. Go on to step 4 only once it shows every host online: frpc retries with growing pauses, so a host may
+   take a while, and one that stays offline cannot be told apart from one that cannot check the new certificate. After
+   step 4, switching back no longer helps such a host. Switching back is safe at any time, and reconnects the hosts
+   that still trust the old certificate:
 
    ```sh
    mv tls/frps.key tls/new.key && mv tls/frps.crt tls/new.crt
    mv tls/old.key tls/frps.key && mv tls/old.crt tls/frps.crt
    docker compose restart reverse-tunnel-frps
    ```
+
+   Then redo step 2 on each host that was offline, and run this step again. Redoing step 2 fixes the usual causes:
+   a frpc older than step 2's version (`tls: handshake failure`) and a host that did not take step 2's join code
+   (`x509: certificate signed by unknown authority`). If a host stays offline after that, its `frpc.log` (see
+   [Verify](#verify)) keeps the error from while frps was switched; fix what it names, such as a wrong clock.
 
 4. Delete `tls/old.key` and `tls/old.crt`, and the old certificate from `tls/trust.pem`, leaving the new one. New join
    codes carry only that.
