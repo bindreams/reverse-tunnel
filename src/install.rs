@@ -571,15 +571,22 @@ fn rerun_install(exe: &Path, flags: &[String]) -> String {
 
 /// How to run `install` again with `flags`: by `exe`, the binary being run, in an elevated PowerShell. A join code
 /// spans many lines and can pass cmd.exe's 8,191-character limit; PowerShell takes both. The path is single-quoted, so
-/// that `$` and backticks stay literal; one that is not Unicode cannot be printed as it is, so the command leaves it out.
+/// that `$` and backticks stay literal, with each quote PowerShell ends such a string at doubled; one that is not
+/// Unicode cannot be printed as it is, so the command leaves it out.
 #[cfg(windows)]
 fn rerun_install(exe: &Path, flags: &[String]) -> String {
     let flags = flags.join(" ");
     match exe.to_str() {
-        Some(exe) => format!(
-            "run `& '{}' install {flags}` in an elevated PowerShell",
-            exe.replace('\'', "''")
-        ),
+        Some(exe) => {
+            let mut quoted = String::with_capacity(exe.len());
+            for c in exe.chars() {
+                if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+                    quoted.push(c);
+                }
+                quoted.push(c);
+            }
+            format!("run `& '{quoted}' install {flags}` in an elevated PowerShell")
+        }
         None => format!("run `install {flags}` with this binary in an elevated PowerShell"),
     }
 }

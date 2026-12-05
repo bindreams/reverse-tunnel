@@ -294,8 +294,8 @@ fn a_new_host_without_a_terminal_names_both_missing_flags_in_a_command_that_runs
     let err = no_terminal_error(&Machine::new(), None, None);
     assert!(
         err.ends_with(&format!(
-            "so a host name and a join code must be given: run `sudo '{}' install --host NAME --join \"CODE\"`",
-            exe.display()
+            "so a host name and a join code must be given: {}",
+            rerun_install(&exe, &["--host NAME".to_string(), "--join \"CODE\"".to_string()])
         )),
         "{err}"
     );
@@ -307,16 +307,16 @@ fn the_command_for_a_host_without_a_terminal_keeps_the_flags_already_given() {
     let err = no_terminal_error(&Machine::new(), Some("myhost"), None);
     assert!(
         err.ends_with(&format!(
-            "so a join code must be given: run `sudo '{}' install --host myhost --join \"CODE\"`",
-            exe.display()
+            "so a join code must be given: {}",
+            rerun_install(&exe, &["--host myhost".to_string(), "--join \"CODE\"".to_string()])
         )),
         "{err}"
     );
     let err = no_terminal_error(&Machine::new(), None, Some(CODE));
     assert!(
         err.ends_with(&format!(
-            "so a host name must be given: run `sudo '{}' install --host NAME --join \"CODE\"`",
-            exe.display()
+            "so a host name must be given: {}",
+            rerun_install(&exe, &["--host NAME".to_string(), "--join \"CODE\"".to_string()])
         )),
         "{err}"
     );

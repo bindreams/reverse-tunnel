@@ -591,6 +591,20 @@ fn the_command_keeps_dollar_signs_backticks_and_quotes_in_the_binary_path_litera
     );
 }
 
+// PowerShell also ends a single-quoted string at U+2018 to U+201B (measured with U+2019 on 5.1 and 7).
+#[test]
+fn the_command_doubles_typographic_single_quotes_in_the_binary_path() {
+    let flags = ["--join \"CODE\"".to_string()];
+    assert_eq!(
+        rerun_install(
+            Path::new("C:\\Jane\u{2019}s PC\\\u{2018}\u{201A}\u{201B}\\reverse-tunnel.exe"),
+            &flags
+        ),
+        "run `& 'C:\\Jane\u{2019}\u{2019}s PC\\\u{2018}\u{2018}\u{201A}\u{201A}\u{201B}\u{201B}\\reverse-tunnel.exe' \
+         install --join \"CODE\"` in an elevated PowerShell"
+    );
+}
+
 #[test]
 fn a_binary_path_that_is_not_unicode_gets_a_command_without_it() {
     use std::os::windows::ffi::OsStringExt;
@@ -612,8 +626,8 @@ fn without_a_terminal_the_advice_runs_the_binary_in_an_elevated_powershell_with_
     let exe = env::current_exe().unwrap();
     assert!(
         err.ends_with(&format!(
-            "so a join code must be given: run `& '{}' install --host myhost --join \"CODE\"` in an elevated PowerShell",
-            exe.display()
+            "so a join code must be given: {}",
+            rerun_install(&exe, &["--host myhost".to_string(), "--join \"CODE\"".to_string()])
         )),
         "{err}"
     );
