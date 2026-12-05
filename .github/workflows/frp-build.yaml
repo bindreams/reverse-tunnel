@@ -1,8 +1,7 @@
 name: frp build
 
 # frp built with a Go whose TLS accepts ML-DSA certificates; official frp builds use a Go that does not. A dispatch
-# builds, checks every platform, then creates a draft release, which the owner publishes. A pull request that changes
-# the build runs only the build and the checks.
+# creates a draft release; the owner publishes it.
 on:
   workflow_dispatch:
     inputs:
@@ -41,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # The script pins what it builds; the tag, the notes and the archive names follow it.
+      # The tag, the notes and the archive names follow the script's pins.
       - name: Read the pins from the script
         id: pins
         shell: bash
@@ -62,7 +61,7 @@ jobs:
           path: dist
           if-no-files-found: error
 
-  # Each target's frpc runs on its own platform. macos-26-intel is GitHub's Intel macOS runner.
+  # macos-26-intel is GitHub's Intel macOS runner.
   check:
     name: Check (${{ matrix.target }})
     needs: build
@@ -72,7 +71,6 @@ jobs:
         include:
           - target: linux_amd64
             runner: ubuntu-latest
-            handshake: true
           - target: linux_arm64
             runner: ubuntu-24.04-arm
           - target: darwin_arm64
@@ -84,6 +82,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
+      FRP_VERSION: ${{ needs.build.outputs.frp_version }}
       NAME: frp_${{ needs.build.outputs.frp_version }}-go${{ needs.build.outputs.go_version }}_${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -154,23 +153,46 @@ jobs:
           EOF
           cat "$RUNNER_TEMP/frpc.toml"
 
-          "$frpc" -v
+          [[ "$("$frpc" -v)" == "$FRP_VERSION" ]]
           "$frpc" verify -c "$RUNNER_TEMP/frpc.toml"
 
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-        if: matrix.handshake
+      # The archives hold frps only for Linux; elsewhere frpc logs in to an frps built here with the same Go.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: runner.os != 'Linux'
+        with:
+          go-version: ${{ needs.build.outputs.go_version }}
+          cache: false
+      - name: Build frps for this runner
+        if: runner.os != 'Linux'
+        shell: bash
+        env:
+          GOBIN: ${{ runner.temp }}/frps-bin
+          CGO_ENABLED: "0"
+          GOTOOLCHAIN: local
+        run: go install -tags frps,noweb "github.com/fatedier/frp/cmd/frps@v$FRP_VERSION"
 
-      # frps with a certificate shaped as server/ctl/certs.py's make_cert, but ML-DSA-65. frpc dials 127.0.0.1 and
-      # checks the certificate's name through serverName, so that nothing depends on how `localhost` resolves.
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+
+      # frps with an ML-DSA-65 certificate shaped as server/ctl/certs.py's make_cert. frpc dials 127.0.0.1 and checks
+      # the certificate's name through serverName, so that nothing depends on how `localhost` resolves.
       - name: frpc logs in over QUIC to frps with an ML-DSA-65 certificate
-        if: matrix.handshake
         shell: bash
         env:
           RT_BRIDGE_TOKEN: bridge-token
           RT_HOST_TOKEN: host-token
         run: |
           set -euxo pipefail
+          # Forward slashes on Windows: the paths go into TOML strings, where a backslash is an escape.
           dir="$RUNNER_TEMP/handshake"
+          exe=""
+          frps="frp/$NAME/frps"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+              dir="$(cygpath -m "$dir")"
+              exe=.exe
+          fi
+          if [[ "$RUNNER_OS" != Linux ]]; then
+              frps="$RUNNER_TEMP/frps-bin/frps"
+          fi
           mkdir "$dir"
 
           uv run --project server --locked python - "$dir" tunnel.example.test <<'EOF'
@@ -220,8 +242,8 @@ jobs:
               "$RUNNER_TEMP/frpc.toml" > "$dir/frpc.toml"
           cat "$dir/frpc.toml"
 
-          # Waits until `log` holds `pattern`; fails if process `pid` exits first. A subshell without xtrace, so that
-          # the spin does not trace every pass.
+          # Waits until `log` holds `pattern`; fails if process `pid` exits first. Subshell with xtrace off, so the
+          # spin isn't traced.
           wait_for_log() (
               set +x
               local pid="$1" log="$2" pattern="$3"
@@ -241,11 +263,10 @@ jobs:
               done
           )
 
-          bin="frp/$NAME"
-          "$bin/frps" -c "$dir/frps.toml" > "$dir/frps.log" 2>&1 &
+          "$frps$exe" -c "$dir/frps.toml" > "$dir/frps.log" 2>&1 &
           frps_pid=$!
           wait_for_log "$frps_pid" "$dir/frps.log" 'frps started successfully'
-          "$bin/frpc" -c "$dir/frpc.toml" > "$dir/frpc.log" 2>&1 &
+          "frp/$NAME/frpc$exe" -c "$dir/frpc.toml" > "$dir/frpc.log" 2>&1 &
           frpc_pid=$!
           wait_for_log "$frpc_pid" "$dir/frpc.log" 'login to server success'
           cat "$dir/frps.log" "$dir/frpc.log"
@@ -318,8 +339,7 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS)
           notes="frp $FRP_VERSION built with Go $GO_VERSION, whose crypto/x509 and TLS 1.3 accept ML-DSA certificates; \
           official frp builds use an older Go, which does not. Source: module github.com/fatedier/frp@v$FRP_VERSION from \
-          the Go module proxy, sum $FRP_SUM. Built by scripts/build-frp.sh at \
-          $SHA: CGO_ENABLED=0 go install -trimpath -ldflags \"-s -w\" -tags frpc,noweb (frps,noweb for frps)."
+          the Go module proxy, sum $FRP_SUM. Built by scripts/build-frp.sh at $SHA."
           URL="$(gh release create "$TAG" dist/* \
             --draft \
             --latest=false \

@@ -34,8 +34,8 @@ runs:
         }
         Get-MpComputerStatus | Format-List AMServiceEnabled, AMRunningMode, OnAccessProtectionEnabled, RealTimeProtectionEnabled, BehaviorMonitorEnabled, IsTamperProtected, AntivirusSignatureVersion
         Get-Service WinDefend | Format-List Name, Status
-        if (-not (Test-Path $eicar)) { throw 'the EICAR file was removed on write, before the read' }
+        # Defender may act on the write or only on a read. Its removal of the file and its detection record come in no
+        # fixed order, so only the record ends the wait; if Defender never detects it, the job's timeout does.
         Get-Content -Path $eicar -ErrorAction Continue
-        while ((Test-Path $eicar) -and -not (Get-MpThreatDetection | Where-Object { $_.Resources -like '*eicar.com*' })) { }
+        while (-not (Get-MpThreatDetection | Where-Object { $_.Resources -like '*eicar.com*' })) { }
         Get-MpThreatDetection | Format-List ThreatID, Resources, ActionSuccess
-        if (-not (Get-MpThreatDetection | Where-Object { $_.Resources -like '*eicar.com*' })) { throw 'no EICAR detection' }

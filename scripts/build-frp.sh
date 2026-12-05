@@ -3,7 +3,7 @@
 #
 # Usage: build-frp.sh <out-dir>
 #        build-frp.sh --pins   prints frp_version, go_version and frp_sum as name=value lines, and nothing else
-# Writes the five archives, each with frp's LICENSE (Apache-2.0 asks for it), and SHA256SUMS (archives only) into
+# Writes one archive per target, each with frp's LICENSE (Apache-2.0 asks for it), and SHA256SUMS (archives only) into
 # <out-dir>. Needs the pinned Go, bash 4.4+, GNU tar, gzip, zip and sha256sum. Fails if the module's sum is not the pinned one.
 set -euo pipefail
 # `build` runs in $(...), which does not inherit -e otherwise.
@@ -99,11 +99,12 @@ main() {
         return
     fi
     mkdir -p "$1"
-    out="$(cd "$1" && pwd)"
+    out="$(CDPATH= cd -- "$1" && pwd)"
     work="$(mktemp -d)"
     trap 'rm -rf -- "$work"' EXIT
 
-    export CGO_ENABLED=0 GOTOOLCHAIN=local
+    # Settings that change the binaries are fixed here, so that the caller's environment and `go env -w` cannot.
+    export GOENV=off CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS= GOEXPERIMENT= GOAMD64=v1 GOARM64=v8.0
     unset GOBIN
     # A fresh GOPATH, so that bin/ holds only this run's builds; the module cache stays shared.
     GOMODCACHE="$(go env GOMODCACHE)"
