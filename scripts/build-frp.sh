@@ -5,6 +5,8 @@
 #        build-frp.sh --pins   prints frp_version, go_version and frp_sum as name=value lines, and nothing else
 # Writes one archive per target, each with frp's LICENSE (Apache-2.0 asks for it), and SHA256SUMS (archives only) into
 # <out-dir>. Needs the pinned Go, bash 4.4+, GNU tar, gzip, zip and sha256sum. Fails if the module's sum is not the pinned one.
+# For a clean Go environment such as setup-go or the golang image: settings saved with `go env -w` are ignored, and
+# download settings come from the environment.
 set -euo pipefail
 # `build` runs in $(...), which does not inherit -e otherwise.
 shopt -s inherit_errexit
@@ -107,31 +109,18 @@ main() {
     mkdir -p "$1"
     out="$(CDPATH= cd -- "$1" && pwd)"
     work="$(mktemp -d)"
-    # Go makes the module cache read-only; it is under $work when the caller has none.
-    trap 'chmod -R u+w -- "$work"; rm -rf -- "$work"' EXIT
+    trap 'rm -rf -- "$work"' EXIT
 
-    # Settings with a fixed value are exported, which overrides `go env -w`. Download and cache settings stay the
-    # caller's.
-    export CGO_ENABLED=0 GOTOOLCHAIN=local GOFIPS140=off GOAMD64=v1 GOARM64=v8.0 GOSUMDB=sum.golang.org
+    # Settings that change the binaries or skip the checksum database are fixed. Under GOENV=off an empty value is
+    # the default.
+    export GOENV=off CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS= GOEXPERIMENT= GOFIPS140=off GOAMD64=v1 GOARM64=v8.0 \
+        GOSUMDB=sum.golang.org GOPRIVATE= GONOSUMDB= GO111MODULE=on
     unset GOBIN GOCACHEPROG
-    # An empty environment value does not override `go env -w`, so these are checked instead: each changes the
-    # binaries or skips the checksum database.
-    local changed; changed="$(go env -changed GOFLAGS GOEXPERIMENT GOBIN GOCACHEPROG GOPRIVATE GONOSUMDB)"
-    if [[ -n "$changed" ]]; then
-        echo "error: this build needs these at their defaults (unset them, or go env -u <name>):" >&2
-        echo "$changed" >&2
-        exit 1
-    fi
-
-    # The caller's module cache stays, though the fresh GOPATH below would move a default one. With no HOME or GOPATH
-    # there is none, and the cache goes under $work.
+    # The module cache stays the caller's; the fresh GOPATH below would otherwise hold it.
     GOMODCACHE="$(go env GOMODCACHE)"
-    if [[ -n "$GOMODCACHE" ]]; then
-        export GOMODCACHE
-    fi
+    export GOMODCACHE
     # A fresh GOPATH, so that bin/ holds only this run's builds.
     export GOPATH="$work/gopath"
-    GOMODCACHE="$(go env GOMODCACHE)"
 
     check_go
     check_sum
