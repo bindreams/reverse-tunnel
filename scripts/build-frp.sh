@@ -5,9 +5,8 @@
 #        build-frp.sh --pins   prints frp_version, go_version and frp_sum as name=value lines, and nothing else
 # Writes one archive per target, each with frp's LICENSE (Apache-2.0 asks for it), and SHA256SUMS (archives only) into
 # <out-dir>. Needs the pinned Go, bash 4.4+, GNU tar, gzip, zip and sha256sum. Fails if the module's sum is not the pinned one.
-# For a clean Go environment with a home directory, such as setup-go or the golang image. Settings saved with
-# `go env -w` are ignored; GOTOOLCHAIN, GOSUMDB, GOPRIVATE and GONOSUMDB are fixed; other download settings come from
-# the environment.
+# For a clean Go environment, such as setup-go or the golang image. Settings saved with `go env -w` are ignored;
+# GOTOOLCHAIN, GOSUMDB, GOPRIVATE and GONOSUMDB are fixed; other download settings come from the environment.
 set -euo pipefail
 # `build` runs in $(...), which does not inherit -e otherwise.
 shopt -s inherit_errexit
@@ -120,7 +119,7 @@ main() {
     # The module cache stays the caller's; the fresh GOPATH below would otherwise hold it.
     GOMODCACHE="$(go env GOMODCACHE)"
     if [[ -z "$GOMODCACHE" ]]; then
-        echo "error: Go found no home directory for its module cache; this script needs one" >&2
+        echo "error: \`go env GOMODCACHE\` is empty; set GOMODCACHE to an absolute path" >&2
         exit 1
     fi
     export GOMODCACHE
