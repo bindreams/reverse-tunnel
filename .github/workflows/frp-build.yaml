@@ -110,6 +110,7 @@ jobs:
           name: handshake-cert
           path: cert
           if-no-files-found: error
+          retention-days: 1
 
   # macos-26-intel is GitHub's Intel macOS runner.
   check:
@@ -259,12 +260,13 @@ jobs:
           transport.tls.keyFile = "$dir/bridge.key"
           EOF
           # awk, not sed: macOS's sed reads no \n in a replacement.
-          awk -v ca="$dir/bridge.pem" '
+          # ENVIRON, not -v: -v reads backslash escapes.
+          ca="$dir/bridge.pem" awk '
               /^serverAddr = / { print "serverAddr = \"127.0.0.1\""; next }
               /^serverPort = / { print "serverPort = 17000"; next }
               /^loginFailExit = / { print "loginFailExit = true"; next }
               /^transport\.tls\.trustedCaFile = / {
-                  print "transport.tls.trustedCaFile = \"" ca "\""
+                  print "transport.tls.trustedCaFile = \"" ENVIRON["ca"] "\""
                   print "transport.tls.serverName = \"tunnel.example.test\""
                   next
               }

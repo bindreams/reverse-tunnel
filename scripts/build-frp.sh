@@ -5,6 +5,7 @@
 #        build-frp.sh --pins   prints frp_version, go_version and frp_sum as name=value lines, and nothing else
 # Writes one archive per target, each with frp's LICENSE (Apache-2.0 asks for it), and SHA256SUMS (archives only) into
 # <out-dir>. Needs the pinned Go, bash 4.4+, GNU tar, gzip, zip and sha256sum. Fails if the module's sum is not the pinned one.
+# Runs Go with GOENV=off: download settings (GOPROXY, GOPRIVATE, GOAUTH...) come from the environment, not `go env -w`.
 set -euo pipefail
 # `build` runs in $(...), which does not inherit -e otherwise.
 shopt -s inherit_errexit
@@ -103,11 +104,9 @@ main() {
     work="$(mktemp -d)"
     trap 'rm -rf -- "$work"' EXIT
 
-    # The caller's download settings and module cache carry over, from the environment or `go env -w`.
-    local name
-    for name in GOPROXY GOSUMDB GOPRIVATE GONOPROXY GONOSUMDB GOINSECURE GOMODCACHE; do
-        export "$name=$(go env "$name")"
-    done
+    # The module cache stays the caller's; the fresh GOPATH below would otherwise hold it.
+    GOMODCACHE="$(GOTOOLCHAIN=local go env GOMODCACHE)"
+    export GOMODCACHE
     # Settings that change the binaries are fixed, so that neither the environment nor `go env -w` can.
     export GOENV=off CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS= GOEXPERIMENT= GOFIPS140=off GOAMD64=v1 GOARM64=v8.0
     unset GOBIN GOCACHEPROG

@@ -35,7 +35,7 @@ runs:
         Get-MpComputerStatus | Format-List AMServiceEnabled, AMRunningMode, OnAccessProtectionEnabled, RealTimeProtectionEnabled, BehaviorMonitorEnabled, IsTamperProtected, AntivirusSignatureVersion
         Get-Service WinDefend | Format-List Name, Status
         # Defender may act on the write or only on a read. Its removal of the file and its detection record come in no
-        # fixed order, so only the record ends the wait; if Defender never detects it, the job's timeout does.
+        # fixed order, so only the record ends the wait; if Defender never detects it, the caller's step timeout does.
         Get-Content -Path $eicar -ErrorAction Continue
         while (-not (Get-MpThreatDetection | Where-Object { $_.Resources -like '*eicar.com*' })) { }
         Get-MpThreatDetection | Format-List ThreatID, Resources, ActionSuccess
