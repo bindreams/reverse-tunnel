@@ -121,7 +121,7 @@ fn frp_pin_matches_server_dockerfile() {
 /// `fetch` keeps a file already named for the pinned version, so a new frpc build needs a new `VERSION`: an upgraded
 /// host would otherwise keep the frpc an earlier release installed.
 #[test]
-fn the_frpc_file_name_differs_from_every_earlier_releases() {
+fn the_frpc_file_name_differs_from_each_earlier_releases() {
     // `VERSION` in releases v0.1.0 to v0.1.3, whose frpc is upstream's and cannot check an ML-DSA certificate.
     let earlier = ["0.71.1"];
     assert!(
