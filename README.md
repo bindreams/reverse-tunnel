@@ -52,15 +52,21 @@ service manager to start again, or started if it is not running, and the line sa
 drops. An `install` that changed nothing says `Starting the service...` only if it finds the service not running. Over
 the tunnel the connection drops at the restart, so the lines after the notice may not reach you.
 
-Enter takes the machine's name (its first part, lowercased) as the host name; a name typed is lowercased too. The join
-code may be pasted wrapped over several lines. On a host that already has a `config.yaml`, `install` asks no host name
-and prints neither the "Setting up" lines nor `Hostname:`; it asks for the join code only if the bridge's files are
-missing. A host keeps its name: `--host` with another name fails; to rename, uninstall and install again, accept the
-new name and revoke the old.
+Enter takes the machine's name (its first part, lowercased) as the host name; a name typed is lowercased too. Paste
+the join code as `ctl` prints it, over several lines. Windows Terminal asks before it pastes several lines or more than
+5 KiB, and a join code is both: confirm the paste. On a host that already has a `config.yaml`, `install` asks no host
+name and prints neither the "Setting up" lines nor `Hostname:`; it asks for the join code only if the bridge's files
+are missing. A host keeps its name: `--host` with another name fails; to rename, uninstall and install again, accept
+the new name and revoke the old.
 
-For a script, pass `--host NAME` and `--join CODE`: a value given is not asked for. `install` asks only if stdin and
+For a script, pass `--host NAME` and `--join "CODE"`: a value given is not asked for. `install` asks only if stdin and
 stderr are both terminals; otherwise a value that is needed and missing is an error that names the flags and gives the
-command to run, and `install` does not wait for input. It installs and starts the service.
+command to run, and `install` does not wait for input. It installs and starts the service. Keep the double quotes
+around the code: it spans several lines, and without the quotes the shell runs each line after the first as a command.
+
+```sh
+sudo ./reverse-tunnel install --host myhost --join "<the join code, as ctl prints it>"
+```
 
 Register the host on the bridge: in the bridge folder run `uv run ctl add HOST HASH`, with the `host` and `hash` that
 `reverse-tunnel status` shows (the hash is no secret; the token it comes from is never shown). The

@@ -202,7 +202,7 @@ fn ensure_can_ask(
         needed.push("a join code");
     }
     if needs_join || has_join {
-        flags.push("--join CODE".to_string());
+        flags.push("--join \"CODE\"".to_string());
     }
     bail!(
         "there is no terminal to ask on (stdin and stderr must both be terminals), so {} must be given: {}",

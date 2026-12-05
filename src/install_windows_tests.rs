@@ -582,7 +582,7 @@ fn without_a_terminal_the_advice_runs_the_binary_in_an_elevated_prompt_with_the_
     let exe = env::current_exe().unwrap();
     assert!(
         err.ends_with(&format!(
-            "so a join code must be given: run `{} install --host myhost --join CODE` in an elevated prompt",
+            "so a join code must be given: run `{} install --host myhost --join \"CODE\"` in an elevated prompt",
             exe.display()
         )),
         "{err}"
