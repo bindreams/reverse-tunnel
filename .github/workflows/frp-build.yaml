@@ -110,7 +110,6 @@ jobs:
           name: handshake-cert
           path: cert
           if-no-files-found: error
-          retention-days: 1
 
   # macos-26-intel is GitHub's Intel macOS runner.
   check:
