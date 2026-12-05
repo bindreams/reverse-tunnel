@@ -75,6 +75,7 @@ jobs:
         shell: bash
         run: cargo test --locked --no-run
       - uses: ./.github/actions/defender-live
+        timeout-minutes: 10
       - name: Fetch frpc.exe and run it
         shell: bash
         run: cargo test --locked frpc_verify_accepts_render -- --ignored

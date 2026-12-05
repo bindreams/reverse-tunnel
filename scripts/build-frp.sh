@@ -103,12 +103,16 @@ main() {
     work="$(mktemp -d)"
     trap 'rm -rf -- "$work"' EXIT
 
-    # Settings that change the binaries are fixed here, so that the caller's environment and `go env -w` cannot.
-    export GOENV=off CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS= GOEXPERIMENT= GOAMD64=v1 GOARM64=v8.0
-    unset GOBIN
-    # A fresh GOPATH, so that bin/ holds only this run's builds; the module cache stays shared.
-    GOMODCACHE="$(go env GOMODCACHE)"
-    export GOMODCACHE GOPATH="$work/gopath"
+    # The caller's download settings and module cache carry over, from the environment or `go env -w`.
+    local name
+    for name in GOPROXY GOSUMDB GOPRIVATE GONOPROXY GONOSUMDB GOINSECURE GOMODCACHE; do
+        export "$name=$(go env "$name")"
+    done
+    # Settings that change the binaries are fixed, so that neither the environment nor `go env -w` can.
+    export GOENV=off CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS= GOEXPERIMENT= GOFIPS140=off GOAMD64=v1 GOARM64=v8.0
+    unset GOBIN GOCACHEPROG
+    # A fresh GOPATH, so that bin/ holds only this run's builds.
+    export GOPATH="$work/gopath"
 
     check_go
     check_sum
