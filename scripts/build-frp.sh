@@ -12,7 +12,8 @@ shopt -s inherit_errexit
 frp_module=github.com/fatedier/frp
 frp_version=0.71.1
 go_version=1.27.4
-# The module zip's hash, as go.sum writes it. The zip holds frp's go.sum, so this pins every dependency too.
+# The module zip's hash, as go.sum writes it. The zip's go.mod fixes each dependency's version; `go install` checks
+# their hashes against the checksum database.
 frp_sum='h1:ZxKvRjQO19Y6XAVGJh3kYHQ6Jp9LDoPhUEtSN79Txk4='
 
 # <os> <arch> <tools...>
@@ -106,26 +107,31 @@ main() {
     mkdir -p "$1"
     out="$(CDPATH= cd -- "$1" && pwd)"
     work="$(mktemp -d)"
-    trap 'rm -rf -- "$work"' EXIT
+    # Go makes the module cache read-only; it is under $work when the caller has none.
+    trap 'chmod -R u+w -- "$work"; rm -rf -- "$work"' EXIT
 
-    # The caller's download settings and module cache, from the environment or `go env -w`, carry over the GOENV=off
-    # below. GOMODCACHE is last and never empty, so that $(...) strips no empty value off the end.
-    local names=(GOPROXY GOSUMDB GOPRIVATE GONOPROXY GONOSUMDB GOINSECURE GOAUTH GOVCS GOMODCACHE)
-    local settings; settings="$(GOTOOLCHAIN=local go env "${names[@]}")"
-    local values; mapfile -t values <<<"$settings"
-    if [[ ${#values[@]} -ne ${#names[@]} ]]; then
-        echo "error: go env printed ${#values[@]} values for ${#names[@]} names" >&2
+    # Settings with a fixed value are exported, which overrides `go env -w`. Download and cache settings stay the
+    # caller's.
+    export CGO_ENABLED=0 GOTOOLCHAIN=local GOFIPS140=off GOAMD64=v1 GOARM64=v8.0 GOSUMDB=sum.golang.org
+    unset GOBIN GOCACHEPROG
+    # An empty environment value does not override `go env -w`, so these are checked instead: each changes the
+    # binaries or skips the checksum database.
+    local changed; changed="$(go env -changed GOFLAGS GOEXPERIMENT GOBIN GOCACHEPROG GOPRIVATE GONOSUMDB)"
+    if [[ -n "$changed" ]]; then
+        echo "error: this build needs these at their defaults (unset them, or go env -u <name>):" >&2
+        echo "$changed" >&2
         exit 1
     fi
-    local i
-    for i in "${!names[@]}"; do
-        export "${names[i]}=${values[i]}"
-    done
-    # Settings that change the binaries are fixed, so that neither the environment nor `go env -w` can.
-    export GOENV=off CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS= GOEXPERIMENT= GOFIPS140=off GOAMD64=v1 GOARM64=v8.0
-    unset GOBIN GOCACHEPROG
+
+    # The caller's module cache stays, though the fresh GOPATH below would move a default one. With no HOME or GOPATH
+    # there is none, and the cache goes under $work.
+    GOMODCACHE="$(go env GOMODCACHE)"
+    if [[ -n "$GOMODCACHE" ]]; then
+        export GOMODCACHE
+    fi
     # A fresh GOPATH, so that bin/ holds only this run's builds.
     export GOPATH="$work/gopath"
+    GOMODCACHE="$(go env GOMODCACHE)"
 
     check_go
     check_sum
