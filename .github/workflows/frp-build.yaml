@@ -108,7 +108,8 @@ jobs:
           - target: windows_amd64
             runner: windows-latest
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    # Room for defender-live's and the frps build's own limits, so that either fails its step first.
+    timeout-minutes: 30
     env:
       FRP_VERSION: ${{ needs.build.outputs.frp_version }}
       NAME: frp_${{ needs.build.outputs.frp_version }}-go${{ needs.build.outputs.go_version }}_${{ matrix.target }}
