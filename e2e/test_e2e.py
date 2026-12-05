@@ -325,7 +325,11 @@ def stack(tmp_path_factory):
     assert "TUNNEL_DOMAIN=tunnel.example.com\n" in template, ".env.example's domain line changed shape"
     (SERVER / ".env").write_text(template.replace("tunnel.example.com", T))
     # The join code is everything after its header, wrapped.
-    code = "".join(stack.ctl("init").partition("shows it again:\n")[2].split())
+    out = stack.ctl("init")
+    _, header_end, wrapped = out.partition("shows it again:\n")
+    assert header_end, out
+    code = "".join(wrapped.split())
+    assert code.startswith("rt1:"), out
     stack.frps_token = dotenv_values(SERVER / ".env")["FRPS_TOKEN"]
 
     # The client config is the README's template.

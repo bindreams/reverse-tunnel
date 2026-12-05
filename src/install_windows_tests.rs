@@ -583,25 +583,22 @@ fn the_command_calls_a_binary_path_with_a_space_through_the_call_operator() {
 }
 
 #[test]
-fn the_command_keeps_dollar_signs_backticks_and_quotes_in_the_binary_path_literal() {
-    let flags = ["--join \"CODE\"".to_string()];
+fn a_quoted_binary_path_keeps_dollar_signs_backticks_and_quotes_literal() {
     assert_eq!(
-        rerun_install(Path::new(r"C:\Tools\rt$new`x\it's\reverse-tunnel.exe"), &flags),
-        r#"run `& 'C:\Tools\rt$new`x\it''s\reverse-tunnel.exe' install --join "CODE"` in an elevated PowerShell"#
+        quoted_exe(Path::new(r"C:\Tools\rt$new`x\it's\reverse-tunnel.exe")).unwrap(),
+        r"'C:\Tools\rt$new`x\it''s\reverse-tunnel.exe'"
     );
 }
 
 // PowerShell also ends a single-quoted string at U+2018 to U+201B (measured with U+2019 on 5.1 and 7).
 #[test]
-fn the_command_doubles_typographic_single_quotes_in_the_binary_path() {
-    let flags = ["--join \"CODE\"".to_string()];
+fn a_quoted_binary_path_doubles_typographic_single_quotes() {
     assert_eq!(
-        rerun_install(
-            Path::new("C:\\Jane\u{2019}s PC\\\u{2018}\u{201A}\u{201B}\\reverse-tunnel.exe"),
-            &flags
-        ),
-        "run `& 'C:\\Jane\u{2019}\u{2019}s PC\\\u{2018}\u{2018}\u{201A}\u{201A}\u{201B}\u{201B}\\reverse-tunnel.exe' \
-         install --join \"CODE\"` in an elevated PowerShell"
+        quoted_exe(Path::new(
+            "C:\\Jane\u{2019}s PC\\\u{2018}\u{201A}\u{201B}\\reverse-tunnel.exe"
+        ))
+        .unwrap(),
+        "'C:\\Jane\u{2019}\u{2019}s PC\\\u{2018}\u{2018}\u{201A}\u{201A}\u{201B}\u{201B}\\reverse-tunnel.exe'"
     );
 }
 

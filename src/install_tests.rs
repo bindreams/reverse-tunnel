@@ -335,6 +335,14 @@ fn the_command_quotes_a_binary_path_with_a_space_or_a_quote() {
 }
 
 #[test]
+fn a_quoted_binary_path_keeps_dollar_signs_backticks_and_quotes_literal() {
+    assert_eq!(
+        quoted_exe(Path::new("/opt/rt$x`y/it's/reverse-tunnel")).unwrap(),
+        r"'/opt/rt$x`y/it'\''s/reverse-tunnel'"
+    );
+}
+
+#[test]
 fn a_binary_path_that_is_not_utf8_gets_a_command_without_it() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;

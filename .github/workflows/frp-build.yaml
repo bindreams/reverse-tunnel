@@ -62,8 +62,8 @@ jobs:
           path: dist
           if-no-files-found: error
 
-  # A throwaway bridge certificate from server/ctl/certs.py's make_cert, for the checks' frps. Made once on Linux: the
-  # lock has no cryptography wheel for Intel macOS.
+  # A throwaway bridge certificate for the checks' frps. Made once on Linux: the lock has no cryptography wheel for
+  # Intel macOS.
   handshake-cert:
     name: Handshake certificate
     runs-on: ubuntu-latest

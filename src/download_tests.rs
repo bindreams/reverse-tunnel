@@ -122,7 +122,7 @@ fn frp_pin_matches_server_dockerfile() {
 /// host would otherwise keep the frpc an earlier release installed.
 #[test]
 fn the_frpc_file_name_differs_from_every_earlier_release() {
-    // `VERSION` in releases v0.1.0 to v0.1.3, whose frpc is upstream's and cannot check an ML-DSA certificate.
+    // `VERSION` in releases v0.1.0 to v0.1.3.
     let earlier = ["0.71.1"];
     assert!(
         earlier

@@ -558,35 +558,44 @@ fn spawn_finish(exe: &Path, paths: &Paths) -> Result<Removal> {
     Ok(Removal(child))
 }
 
-/// How to run `install` again with `flags`: by `exe`, the binary being run, with `sudo`. The path is single-quoted; one
-/// that is not UTF-8 cannot be printed as it is, so the command leaves it out.
+/// `exe` as a single-quoted sh word, or `None` for a path that is not UTF-8 and so cannot be printed as it is.
+#[cfg(not(windows))]
+fn quoted_exe(exe: &Path) -> Option<String> {
+    Some(format!("'{}'", exe.to_str()?.replace('\'', r"'\''")))
+}
+
+/// `exe` as a single-quoted PowerShell string, so that `$` and backticks stay literal, with each quote PowerShell ends
+/// such a string at doubled; `None` for a path that is not Unicode and so cannot be printed as it is.
+#[cfg(windows)]
+fn quoted_exe(exe: &Path) -> Option<String> {
+    let mut quoted = String::from("'");
+    for c in exe.to_str()?.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            quoted.push(c);
+        }
+        quoted.push(c);
+    }
+    quoted.push('\'');
+    Some(quoted)
+}
+
+/// How to run `install` again with `flags`: by `exe`, the binary being run, with `sudo`.
 #[cfg(not(windows))]
 fn rerun_install(exe: &Path, flags: &[String]) -> String {
     let flags = flags.join(" ");
-    match exe.to_str() {
-        Some(exe) => format!("run `sudo '{}' install {flags}`", exe.replace('\'', r"'\''")),
+    match quoted_exe(exe) {
+        Some(exe) => format!("run `sudo {exe} install {flags}`"),
         None => format!("run `install {flags}` with `sudo` and this binary"),
     }
 }
 
 /// How to run `install` again with `flags`: by `exe`, the binary being run, in an elevated PowerShell. A join code
-/// spans many lines and can pass cmd.exe's 8,191-character limit; PowerShell takes both. The path is single-quoted, so
-/// that `$` and backticks stay literal, with each quote PowerShell ends such a string at doubled; one that is not
-/// Unicode cannot be printed as it is, so the command leaves it out.
+/// spans many lines and can pass cmd.exe's 8,191-character limit; PowerShell takes both.
 #[cfg(windows)]
 fn rerun_install(exe: &Path, flags: &[String]) -> String {
     let flags = flags.join(" ");
-    match exe.to_str() {
-        Some(exe) => {
-            let mut quoted = String::with_capacity(exe.len());
-            for c in exe.chars() {
-                if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
-                    quoted.push(c);
-                }
-                quoted.push(c);
-            }
-            format!("run `& '{quoted}' install {flags}` in an elevated PowerShell")
-        }
+    match quoted_exe(exe) {
+        Some(exe) => format!("run `& {exe} install {flags}` in an elevated PowerShell"),
         None => format!("run `install {flags}` with this binary in an elevated PowerShell"),
     }
 }

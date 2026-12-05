@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# frps from this repository's Go 1.27.4 build of frp (its TLS accepts ML-DSA), pinned by SHA-256 per architecture
+# frps from this repository's Go 1.27.4 build of frp (its TLS accepts ML-DSA)
 FROM alpine:3.23 AS frp
 ARG TARGETARCH
 RUN <<-EOF
