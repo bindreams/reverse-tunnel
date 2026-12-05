@@ -299,6 +299,7 @@ fn a_new_host_without_a_terminal_names_both_missing_flags_in_a_command_that_runs
         )),
         "{err}"
     );
+    assert!(err.contains("run `sudo '"), "{err}");
 }
 
 #[test]
@@ -312,6 +313,7 @@ fn the_command_for_a_host_without_a_terminal_keeps_the_flags_already_given() {
         )),
         "{err}"
     );
+    assert!(err.contains("run `sudo '"), "{err}");
     let err = no_terminal_error(&Machine::new(), None, Some(CODE));
     assert!(
         err.ends_with(&format!(
@@ -320,6 +322,7 @@ fn the_command_for_a_host_without_a_terminal_keeps_the_flags_already_given() {
         )),
         "{err}"
     );
+    assert!(err.contains("run `sudo '"), "{err}");
 }
 
 #[test]

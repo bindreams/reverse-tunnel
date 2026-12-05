@@ -631,5 +631,6 @@ fn without_a_terminal_the_advice_runs_the_binary_in_an_elevated_powershell_with_
         )),
         "{err}"
     );
+    assert!(err.ends_with("` in an elevated PowerShell"), "{err}");
     ensure_can_ask(true, true, None, true, false).unwrap();
 }

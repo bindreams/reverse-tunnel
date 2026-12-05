@@ -191,14 +191,16 @@ jobs:
         with:
           go-version: ${{ needs.build.outputs.go_version }}
           cache: false
+      # A hung build ends the step, rather than the job, so that its log is kept.
       - name: Build frps for this runner
         if: runner.os != 'Linux'
+        timeout-minutes: 10
         shell: bash
         env:
           GOBIN: ${{ runner.temp }}/frps-bin
           CGO_ENABLED: "0"
           GOTOOLCHAIN: local
-        run: go install -tags frps,noweb "github.com/fatedier/frp/cmd/frps@v$FRP_VERSION"
+        run: go install -v -tags frps,noweb "github.com/fatedier/frp/cmd/frps@v$FRP_VERSION"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
