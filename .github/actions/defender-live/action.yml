@@ -9,7 +9,6 @@ runs:
       run: |
         Set-MpPreference -DisableRealtimeMonitoring $false
         while (-not (Get-MpComputerStatus).RealTimeProtectionEnabled) { }
-        if (-not (Get-MpComputerStatus).RealTimeProtectionEnabled) { throw 'real-time protection is off' }
         Get-MpComputerStatus | Format-List AntivirusEnabled, RealTimeProtectionEnabled, IoavProtectionEnabled
     - name: Remove every Defender exclusion
       shell: pwsh

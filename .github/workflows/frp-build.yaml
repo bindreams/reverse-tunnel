@@ -18,6 +18,7 @@ on:
       - .github/actions/defender-live/**
       - .github/scripts/**
       - server/pyproject.toml
+      - server/testdata/bridge.pem
       - server/uv.lock
 
 # One dispatch at a time: GitHub lets two drafts share a tag, so concurrent runs could both pass the absence checks.
@@ -47,7 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           for name in frp_version go_version frp_sum; do
-              value="$(sed -n "s/^$name='\{0,1\}\([^']*\)'\{0,1\}\$/\1/p" scripts/build-frp.sh)"
+              value="$(sed -n "s/^$name=[\"']\{0,1\}\([^\"']*\)[\"']\{0,1\}\$/\1/p" scripts/build-frp.sh)"
               if [[ -z "$value" ]]; then
                   echo "::error::no $name= line in scripts/build-frp.sh"
                   exit 1
@@ -325,7 +326,7 @@ jobs:
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS)
           notes="frp $FRP_VERSION built with Go $GO_VERSION, whose crypto/x509 and TLS 1.3 accept ML-DSA certificates; \
-          official frp builds use Go 1.26, which does not. Source: module github.com/fatedier/frp@v$FRP_VERSION from \
+          official frp builds use an older Go, which does not. Source: module github.com/fatedier/frp@v$FRP_VERSION from \
           the Go module proxy, sum $FRP_SUM. Built by scripts/build-frp.sh at \
           $SHA: CGO_ENABLED=0 go install -trimpath -ldflags \"-s -w\" -tags frpc,noweb (frps,noweb for frps)."
           URL="$(gh release create "$TAG" dist/* \

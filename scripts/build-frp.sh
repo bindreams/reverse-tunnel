@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds frp from the Go module proxy with Go 1.27.4 and packs it in upstream's archive layout.
+# Builds frp from the Go module proxy with the pinned Go and packs it in upstream's archive layout.
 #
 # Usage: build-frp.sh <out-dir>
 # Writes the five archives, each with frp's LICENSE (Apache-2.0 asks for it), and SHA256SUMS (archives only) into
-# <out-dir>. Needs Go 1.27.4, GNU tar, gzip, zip and sha256sum. Fails if the module's sum is not the pinned one.
+# <out-dir>. Needs the pinned Go, bash 4.4+, GNU tar, gzip, zip and sha256sum. Fails if the module's sum is not the pinned one.
 set -euo pipefail
 # `build` runs in $(...), which does not inherit -e otherwise.
 shopt -s inherit_errexit
