@@ -234,7 +234,8 @@ session drops at the restart, and that line may not reach you; the host reconnec
 `reverse-tunnel status` shows the result once you are back. Before it replaces anything it checks the new version
 against this host's settings, and a failure leaves the old version running. It prints a line before the steps that take
 a while, then runs `install`, which on a host that is set up asks nothing, and whose output is the
-whole of what `upgrade` ends with:
+whole of what `upgrade` ends with. Its `Downloading frpc` line appears when the new release pins a frpc this host does
+not have yet:
 
 ```
 $ sudo reverse-tunnel upgrade
