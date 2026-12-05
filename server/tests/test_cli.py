@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from cryptography import x509
+from cryptography.hazmat.primitives.asymmetric import mldsa
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from dotenv import dotenv_values
 
@@ -215,14 +216,34 @@ def test_revoke_prints_restart_hint(inited, monkeypatch, capsys):
     assert "docker compose restart reverse-tunnel-frps" in capsys.readouterr().out
 
 
-def test_join_code_uses_trust_bundle(inited, capsys):
+def bundle(text):
+    """What a host gets from a join code printed as `text`: its whitespace dropped, then decoded."""
+    code = "".join(text.split())
+    assert code.startswith("rt1:")
+    payload = code.removeprefix("rt1:")
+    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+
+
+def this_bridge():
+    """The bundle this bridge's join code carries."""
+    return {"domain": T, "token": dotenv_values(".env")["FRPS_TOKEN"], "cert": Path("tls/trust.pem").read_text()}
+
+
+def split_init(out):
+    """`init`'s output `out` as (everything up to the end of the join code's header, the join code after it)."""
+    before, header_end, code = out.partition("shows it again:\n")
+    assert header_end, out
+    return before + header_end, code
+
+
+def test_join_code_prints_wrapped(inited, capsys):
     trust = Path("tls/trust.pem")
     trust.write_text(trust.read_text() + certs.make_cert(T)[0])  # a rotation appends the new certificate
     capsys.readouterr()
     assert cli.main(["join-code"]) == 0
-    payload = capsys.readouterr().out.strip().removeprefix("rt1:")
-    joined = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-    assert joined == {"domain": T, "token": dotenv_values(".env")["FRPS_TOKEN"], "cert": trust.read_text()}
+    out = capsys.readouterr().out
+    assert all(len(line) <= 76 for line in out.splitlines())
+    assert bundle(out) == this_bridge()
 
 
 def test_cert_never_expires():
@@ -233,7 +254,15 @@ def test_cert_never_expires():
         x509.DNSName
     ) == [T]
     key = load_pem_private_key(key_pem.encode(), None)
-    assert key.public_key().public_numbers() == cert.public_key().public_numbers()
+    assert key.public_key() == cert.public_key()
+
+
+def test_cert_is_ml_dsa_65():
+    cert_pem, key_pem = certs.make_cert(T)
+    cert = x509.load_pem_x509_certificate(cert_pem.encode())
+    assert isinstance(cert.public_key(), mldsa.MLDSA65PublicKey)
+    cert.verify_directly_issued_by(cert)
+    assert load_pem_private_key(key_pem.encode(), None).public_key() == cert.public_key()
 
 
 def test_init_concurrent(bridge):
@@ -249,7 +278,7 @@ def test_init_concurrent(bridge):
     assert Path(".env").read_text().count("FRPS_TOKEN=") == 1
     cert = x509.load_pem_x509_certificate(Path("tls/frps.crt").read_bytes())
     key = load_pem_private_key(Path("tls/frps.key").read_bytes(), None)
-    assert key.public_key().public_numbers() == cert.public_key().public_numbers()
+    assert key.public_key() == cert.public_key()
 
 
 def test_init_domain_change_fails(inited, capsys):
@@ -417,19 +446,20 @@ def test_init_starts_the_bridge_and_prints_the_join_code_last_under_a_label(brid
 
     monkeypatch.setattr(compose, "compose_up", up)
     assert cli.main(["init"]) == 0
-    lines = capsys.readouterr().out.splitlines()
-    assert lines[0] == "docker's build output"
-    assert lines[-1].startswith("rt1:")
-    label = " ".join(lines[1:-1])
+    out = capsys.readouterr().out
+    assert out.splitlines()[0] == "docker's build output"
+    before, code = split_init(out)
+    assert bundle(code) == this_bridge()
+    label = " ".join(before.splitlines()[1:])
     assert "Join code" in label and "reverse-tunnel install" in label and "ctl join-code" in label
 
 
 def test_init_says_how_to_apply_a_change_to_a_frps_it_kept(bridge, monkeypatch, capsys):
     monkeypatch.setattr(compose, "compose_up", lambda folder, build=False: True)
     assert cli.main(["init"]) == 0
-    lines = capsys.readouterr().out.splitlines()
-    assert lines[-1].startswith("rt1:"), "the join code stays last, for copying"
-    note = [line for line in lines if "kept as it is" in line]
+    out = capsys.readouterr().out
+    assert bundle(split_init(out)[1]) == this_bridge(), "the join code stays last, for copying"
+    note = [line for line in out.splitlines() if "kept as it is" in line]
     assert len(note) == 1 and "docker compose up -d --build --force-recreate reverse-tunnel-frps" in note[0]
     assert "etc/" in note[0], "the command applies etc/ too"
     assert "tunnel" in note[0] and "restart" not in note[0]

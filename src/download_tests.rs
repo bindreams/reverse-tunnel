@@ -110,7 +110,26 @@ fn frp_pin_matches_server_dockerfile() {
         let pin = PINS.iter().find(|pin| pin.target == target).unwrap();
         let line = format!("{arch}) sha256={}", pin.sha256);
         assert!(dockerfile.contains(&line), "server/Dockerfile lacks `{line}`");
+        let (release, asset) = pin.url.rsplit_once('/').unwrap();
+        let dir = asset.strip_suffix(".tar.gz").unwrap().replace(arch, "${TARGETARCH}");
+        for line in [format!("dir=\"{dir}\""), format!("\"{release}/${{dir}}.tar.gz\"")] {
+            assert!(dockerfile.contains(&line), "server/Dockerfile lacks `{line}`");
+        }
     }
+}
+
+/// `fetch` keeps a file already named for the pinned version, so a new frpc build needs a new `VERSION`: an upgraded
+/// host would otherwise keep the frpc an earlier release installed.
+#[test]
+fn the_frpc_file_name_differs_from_every_earlier_release() {
+    // `VERSION` in releases v0.1.0 to v0.1.3.
+    let earlier = ["0.71.1"];
+    assert!(
+        earlier
+            .iter()
+            .all(|v| file_name("frpc", v) != file_name("frpc", VERSION)),
+        "{VERSION}"
+    );
 }
 
 #[test]

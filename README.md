@@ -16,7 +16,7 @@ host.
 On RHEL and Fedora, `sudo` does not look in `/usr/local/bin`, so `sudo reverse-tunnel` is "command not found": there,
 write `sudo /usr/local/bin/reverse-tunnel` wherever this README says `sudo reverse-tunnel`.
 
-**Linux** (with systemd) and **macOS**: download the binary for your system, then install.
+**Linux** (with systemd) and **macOS** 13 or later: download the binary for your system, then install.
 
 ```sh
 # Linux, x86_64 or aarch64
@@ -41,9 +41,9 @@ Setting up a system-wide reverse tunnel service.
   Config is saved to: /etc/reverse-tunnel/config.yaml
 Hostname [minicooper]:
 Join code (run `uv run ctl join-code` on the bridge; an empty line gives up):
-Downloading frpc v0.71.1...
+Downloading frpc v0.71.1-go1.27.4...
 Applying the changes; if you are connected through this tunnel, the connection drops now...
-Reverse-tunnel v0.1.1 has been installed!
+Reverse-tunnel v0.1.4 has been installed!
 ```
 
 Each step that can take a while, such as the download of frpc, is announced by a line ending in `...` before it starts.
@@ -52,15 +52,22 @@ service manager to start again, or started if it is not running, and the line sa
 drops. An `install` that changed nothing says `Starting the service...` only if it finds the service not running. Over
 the tunnel the connection drops at the restart, so the lines after the notice may not reach you.
 
-Enter takes the machine's name (its first part, lowercased) as the host name; a name typed is lowercased too. The join
-code may be pasted wrapped over several lines. On a host that already has a `config.yaml`, `install` asks no host name
-and prints neither the "Setting up" lines nor `Hostname:`; it asks for the join code only if the bridge's files are
-missing. A host keeps its name: `--host` with another name fails; to rename, uninstall and install again, accept the
-new name and revoke the old.
+Enter takes the machine's name (its first part, lowercased) as the host name; a name typed is lowercased too. Paste
+the join code as `ctl` prints it, over several lines. Windows Terminal asks before it pastes several lines or more than
+5 KiB, and a join code is both: confirm the paste. On a host that already has a `config.yaml`, `install` asks no host
+name and prints neither the "Setting up" lines nor `Hostname:`; it asks for the join code only if the bridge's files
+are missing. A host keeps its name: `--host` with another name fails; to rename, uninstall and install again, accept
+the new name and revoke the old.
 
-For a script, pass `--host NAME` and `--join CODE`: a value given is not asked for. `install` asks only if stdin and
+For a script, pass `--host NAME` and `--join "CODE"`: a value given is not asked for. `install` asks only if stdin and
 stderr are both terminals; otherwise a value that is needed and missing is an error that names the flags and gives the
-command to run, and `install` does not wait for input. It installs and starts the service.
+command to run, and `install` does not wait for input. It installs and starts the service. Keep the double quotes
+around the code: it spans several lines, and without the quotes the shell runs each line after the first as a command.
+On Windows, use PowerShell: `cmd.exe` ends a command at a line break and takes at most 8,191 characters.
+
+```sh
+sudo ./reverse-tunnel install --host myhost --join "<the join code, as ctl prints it>"
+```
 
 Register the host on the bridge: in the bridge folder run `uv run ctl add HOST HASH`, with the `host` and `hash` that
 `reverse-tunnel status` shows (the hash is no secret; the token it comes from is never shown). The
@@ -227,14 +234,16 @@ session drops at the restart, and that line may not reach you; the host reconnec
 `reverse-tunnel status` shows the result once you are back. Before it replaces anything it checks the new version
 against this host's settings, and a failure leaves the old version running. It prints a line before the steps that take
 a while, then runs `install`, which on a host that is set up asks nothing, and whose output is the
-whole of what `upgrade` ends with:
+whole of what `upgrade` ends with. Its `Downloading frpc` line appears when the new release pins a frpc this host does
+not have yet:
 
 ```
 $ sudo reverse-tunnel upgrade
 Checking for a new version...
-Downloading v0.1.1...
+Downloading v0.1.4...
+Downloading frpc v0.71.1-go1.27.4...
 Applying the changes; if you are connected through this tunnel, the connection drops now...
-Reverse-tunnel v0.1.1 has been installed!
+Reverse-tunnel v0.1.4 has been installed!
 ```
 
 A version that passes the check and cannot carry SSH locks a tunnel-only host out until someone is at the machine.

@@ -101,7 +101,9 @@ retry forever; uninstall them with `reverse-tunnel uninstall`.
 ## Rotating the certificate
 
 Hosts verify frps against `bridge.pem`, which may hold several certificates, so a rotation stages the new one and
-nobody is locked out.
+nobody is locked out. `make_cert` makes an ML-DSA-65 certificate; a bridge set up before v0.1.4 holds an ECDSA P-256
+one, and this rotation replaces it. Before rotating, [upgrade](#upgrade) the bridge to v0.1.4 or later, recreating
+`reverse-tunnel-frps`: an older frps cannot load an ML-DSA key, and step 3's restart keeps the frps image it has.
 
 1. Make the new pair, and trust it first:
 
@@ -110,15 +112,42 @@ nobody is locked out.
    cat tls/new.crt >> tls/trust.pem
    ```
 
-2. `uv run ctl join-code`, and run `sudo reverse-tunnel install --join <code>` on every host (on RHEL or Fedora, see
-   [Set up a host](../README.md#set-up-a-host)). Do not go on until every host has it.
-3. Switch frps:
-   `mv tls/new.key tls/frps.key && mv tls/new.crt tls/frps.crt && chmod 644 tls/frps.crt`, then
-   `docker compose restart reverse-tunnel-frps`. Hosts reconnect; check that each host has a `login` line since the
-   restart:
-   `frps=$(docker compose ps -aq reverse-tunnel-frps) && : "${frps:?no reverse-tunnel-frps container}" && docker compose logs --no-log-prefix --since "$(docker inspect -f '{{.State.StartedAt}}' "$frps")" reverse-tunnel-plugin | grep '^login '`
-   prints `login host='<name>'` for each one.
-4. Delete the old certificate from `tls/trust.pem`, leaving the new one. New join codes carry only that.
-5. `uv run ctl join-code` again, and run `sudo reverse-tunnel install --join <code>` on every host again. Until a host
+2. `uv run ctl join-code`. On every host, run `sudo reverse-tunnel upgrade`, then
+   `sudo reverse-tunnel install --join "<code>"` (on Windows, RHEL or Fedora, see
+   [Set up a host](../README.md#set-up-a-host)). Do not go on until `reverse-tunnel --version` on each host prints
+   0.1.4 or later: a host runs the frpc of its reverse-tunnel version, and before v0.1.4 that is upstream's frpc, which
+   cannot check an ML-DSA certificate and is refused once frps switches. Over the tunnel itself, the session drops when
+   `install` restarts the service, before its last lines arrive; reconnect and check the version.
+3. Keep the old pair, then switch frps:
+
+   ```sh
+   cp tls/frps.key tls/old.key && cp tls/frps.crt tls/old.crt
+   mv tls/new.key tls/frps.key && mv tls/new.crt tls/frps.crt && chmod 644 tls/frps.crt
+   docker compose restart reverse-tunnel-frps
+   ```
+
+   frps keeps no sessions across a restart, so every host `uv run ctl list` shows as `online since` has connected with
+   the new certificate. Go on to step 4 only once every host is online, switched off (it took step 2's join code, so it
+   connects when it is back), or revoked. frpc waits at most about 20 seconds between attempts, so a running host still
+   offline a minute after the restart is being refused. `unknown` for every host means `ctl` could not get presence
+   from frps: run it again; if it stays, `docker compose ps -a` shows whether frps keeps restarting, and
+   `docker compose logs reverse-tunnel-frps` says why (see also [Footguns](#footguns)). Until step 4, switching back
+   reconnects every host that trusts the old certificate:
+
+   ```sh
+   mv tls/frps.key tls/new.key && mv tls/frps.crt tls/new.crt
+   mv tls/old.key tls/frps.key && mv tls/old.crt tls/frps.crt
+   docker compose restart reverse-tunnel-frps
+   ```
+
+   Then redo step 2 on each host that was offline, and run this step again. Redoing step 2 fixes the usual causes:
+   a frpc older than step 2's version (`tls: handshake failure`) and a host that did not take step 2's join code
+   (`x509: certificate signed by unknown authority`). If a host stays offline after that, switch back, then read its
+   `frpc.log`, or `frpc.log.1` if the log has rotated since (see [Verify](#verify)): it keeps the error from while frps
+   was switched. Fix what it names, such as a wrong clock, and run this step again.
+
+4. Delete `tls/old.key` and `tls/old.crt`, and the old certificate from `tls/trust.pem`, leaving the new one. New join
+   codes carry only that.
+5. `uv run ctl join-code` again, and run `sudo reverse-tunnel install --join "<code>"` on every host again. Until a host
    has, it still trusts the old certificate. Only after step 4: a code made earlier still carries the old one. (On
    RHEL and Fedora, use the full path, as in step 2.)

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ctl.joincode import encode_join, is_token_hash, token_hash
+from ctl.joincode import encode_join, is_token_hash, token_hash, wrap_join
 
 TESTDATA = Path(__file__).parent.parent / "testdata"
 DOMAIN = "tunnel.example.test"
@@ -50,3 +50,12 @@ def test_is_token_hash():
 def test_join_fixture_decodes_independently(pem, code):
     cert = (TESTDATA / pem).read_text()
     assert decode((TESTDATA / code).read_text().strip()) == {"domain": DOMAIN, "token": TOKEN, "cert": cert}
+
+
+@pytest.mark.parametrize("length", [1, 75, 76, 77, 7_600, 11_200])
+def test_wrap_join_round_trips(length):
+    alphabet = "rt1:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    code = (alphabet * (length // len(alphabet) + 1))[:length]
+    lines = wrap_join(code).split("\n")
+    assert all(0 < len(line) <= 76 for line in lines)
+    assert "".join(lines) == code

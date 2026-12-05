@@ -16,7 +16,7 @@ from dotenv import dotenv_values
 
 from ctl import certs, compose
 from ctl.generate import render_compose
-from ctl.joincode import encode_join, is_token_hash
+from ctl.joincode import encode_join, is_token_hash, wrap_join
 from ctl.names import alias_problem, valid_domain, valid_label
 from ctl.registry import (
     RegistryError,
@@ -182,7 +182,7 @@ def _list(args, hosts, aliases, env):
 def _join_code(args, hosts, aliases, env):
     if not env.get("FRPS_TOKEN"):
         raise CtlError("FRPS_TOKEN is missing or empty in .env; run 'ctl init'")
-    return encode_join(env["TUNNEL_DOMAIN"], env["FRPS_TOKEN"], (TLS / "trust.pem").read_text())
+    return wrap_join(encode_join(env["TUNNEL_DOMAIN"], env["FRPS_TOKEN"], (TLS / "trust.pem").read_text()))
 
 
 def _init_report(args, hosts, aliases, env):

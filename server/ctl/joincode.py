@@ -20,3 +20,8 @@ def encode_join(domain: str, token: str, cert_pem: str) -> str:
     """The join code: `rt1:` and the unpadded base64url of the JSON object a host needs to connect."""
     payload = json.dumps({"domain": domain, "token": token, "cert": cert_pem})
     return "rt1:" + base64.urlsafe_b64encode(payload.encode()).rstrip(b"=").decode()
+
+
+def wrap_join(code: str, width: int = 76) -> str:
+    """`code` in lines of at most `width` characters, for a terminal; a host drops the line breaks when it reads it."""
+    return "\n".join(code[i : i + width] for i in range(0, len(code), width))

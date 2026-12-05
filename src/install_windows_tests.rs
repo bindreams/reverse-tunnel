@@ -574,7 +574,48 @@ fn a_binary_placed_with_no_pending_paths_needs_no_restart() {
 }
 
 #[test]
-fn without_a_terminal_the_advice_runs_the_binary_in_an_elevated_prompt_with_the_flags_still_missing() {
+fn the_command_calls_a_binary_path_with_a_space_through_the_call_operator() {
+    let flags = ["--join \"CODE\"".to_string()];
+    assert_eq!(
+        rerun_install(Path::new(r"C:\Users\Jane Doe\Downloads\reverse-tunnel.exe"), &flags),
+        r#"run `& 'C:\Users\Jane Doe\Downloads\reverse-tunnel.exe' install --join "CODE"` in an elevated PowerShell"#
+    );
+}
+
+#[test]
+fn a_quoted_binary_path_keeps_dollar_signs_backticks_and_quotes_literal() {
+    assert_eq!(
+        quoted_exe(Path::new(r"C:\Tools\rt$new`x\it's\reverse-tunnel.exe")).unwrap(),
+        r"'C:\Tools\rt$new`x\it''s\reverse-tunnel.exe'"
+    );
+}
+
+// PowerShell also ends a single-quoted string at U+2018 to U+201B (measured with U+2019 on 5.1 and 7).
+#[test]
+fn a_quoted_binary_path_doubles_typographic_single_quotes() {
+    assert_eq!(
+        quoted_exe(Path::new(
+            "C:\\Jane\u{2019}s PC\\\u{2018}\u{201A}\u{201B}\\reverse-tunnel.exe"
+        ))
+        .unwrap(),
+        "'C:\\Jane\u{2019}\u{2019}s PC\\\u{2018}\u{2018}\u{201A}\u{201A}\u{201B}\u{201B}\\reverse-tunnel.exe'"
+    );
+}
+
+#[test]
+fn a_binary_path_that_is_not_unicode_gets_a_command_without_it() {
+    use std::os::windows::ffi::OsStringExt;
+    let mut path = OsString::from(r"C:\Tools\");
+    path.push(OsString::from_wide(&[0xD800]));
+    let flags = ["--join \"CODE\"".to_string()];
+    assert_eq!(
+        rerun_install(Path::new(&path), &flags),
+        r#"run `install --join "CODE"` with this binary in an elevated PowerShell"#
+    );
+}
+
+#[test]
+fn without_a_terminal_the_advice_runs_the_binary_in_an_elevated_powershell_with_the_flags_still_missing() {
     let err = format!(
         "{:#}",
         ensure_can_ask(false, true, Some("myhost"), true, false).unwrap_err()
@@ -582,10 +623,11 @@ fn without_a_terminal_the_advice_runs_the_binary_in_an_elevated_prompt_with_the_
     let exe = env::current_exe().unwrap();
     assert!(
         err.ends_with(&format!(
-            "so a join code must be given: run `{} install --host myhost --join CODE` in an elevated prompt",
-            exe.display()
+            "so a join code must be given: {}",
+            rerun_install(&exe, &["--host myhost".to_string(), "--join \"CODE\"".to_string()])
         )),
         "{err}"
     );
+    assert!(err.ends_with("` in an elevated PowerShell"), "{err}");
     ensure_can_ask(true, true, None, true, false).unwrap();
 }
