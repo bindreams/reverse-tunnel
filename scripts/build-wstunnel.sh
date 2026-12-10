@@ -53,14 +53,17 @@ find_target() {
     exit 2
 }
 
-# Settings that change the binary are fixed, and no config or cache of the caller's takes part.
+# Settings that change the binary are fixed, and no config or cache of the caller's takes part: cargo's and those cc-rs
+# reads for the C in aws-lc-sys and jemalloc.
 fix_cargo_env() {
-    export RUSTUP_TOOLCHAIN="$rust_version" CARGO_HOME="$work/cargo-home" CARGO_TARGET_DIR="$work/target"
     unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTC RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER
     local name
     while IFS= read -r name; do
         unset "$name"
-    done < <(compgen -e | grep -E '^CARGO_(BUILD|PROFILE)_' || true)
+    done < <(compgen -e \
+        | grep -E '^(CARGO_(BUILD|PROFILE|TARGET)_|((TARGET|HOST)_)?(CC|CXX|AR|CFLAGS|CXXFLAGS|CPPFLAGS|LDFLAGS|ARFLAGS)($|_)|CRATE_CC_)' \
+        || true)
+    export RUSTUP_TOOLCHAIN="$rust_version" CARGO_HOME="$work/cargo-home" CARGO_TARGET_DIR="$work/target"
 
     local version; version="$(rustc --version)"
     if [[ "$version" != "rustc $rust_version "* ]]; then
@@ -78,6 +81,57 @@ clone() {
     local head; head="$(git -C "$src" rev-parse HEAD)"
     if [[ "$head" != "$wstunnel_commit" ]]; then
         echo "error: $wstunnel_tag is $head upstream, pinned $wstunnel_commit" >&2
+        exit 1
+    fi
+}
+
+# Cargo also reads .cargo/config.toml in every directory above the one it runs in, and the temporary directory may be
+# under the caller's home: on Windows it always is.
+check_no_parent_config() {
+    local dir; dir="$(dirname -- "$src")"
+    # Git Bash's /tmp is a mount; cargo sees the Windows path, so walk that.
+    if command -v cygpath > /dev/null; then
+        dir="$(cygpath -m "$dir")"
+    fi
+    while true; do
+        local config
+        for config in "$dir/.cargo/config.toml" "$dir/.cargo/config"; do
+            if [[ -e "$config" ]]; then
+                echo "error: $config would apply to the build; set TMPDIR to a directory outside it" >&2
+                exit 1
+            fi
+        done
+        if [[ "$dir" == "$(dirname -- "$dir")" ]]; then
+            return
+        fi
+        dir="$(dirname -- "$dir")"
+    done
+}
+
+# Prints "<name> <version>" for each registry or git package in lock file $1.
+lock_packages() {
+    awk '/^name = / { name = $3 } /^version = / { version = $3 } /^source = / { print name, version }' "$1" \
+        | tr -d '"' \
+        | sort -u
+}
+
+# Fails if fitting the lock moved a crate off a version upstream locks (one version gone, another come), so that the
+# binary is built from upstream's dependency versions. A crate may gain a second version for what the patches add, or
+# lose one only what the patches remove used.
+check_lock_kept() {
+    local changed
+    changed="$(awk '
+        NR == FNR { upstream[$0]; names[$1]; next }
+        { fitted[$0]; if (!($0 in upstream) && ($1 in names)) gained[$1] = gained[$1] " " $2 }
+        END {
+            for (pair in upstream) {
+                split(pair, f, " ")
+                if (!(pair in fitted) && (f[1] in gained)) print f[1] ": " f[2] " ->" gained[f[1]]
+            }
+        }' <(lock_packages "$work/upstream.lock") <(lock_packages Cargo.lock) | sort -u)"
+    if [[ -n "$changed" ]]; then
+        echo "error: the patches move crates off upstream's locked versions:" >&2
+        echo "$changed" >&2
         exit 1
     fi
 }
@@ -109,6 +163,7 @@ build() {
 
     fix_cargo_env
     clone
+    check_no_parent_config
     check_upstream_rust
     git -C "$src" -c user.name=build-wstunnel -c user.email=build-wstunnel@invalid am --quiet "$patches"/*.patch
 
@@ -124,8 +179,10 @@ build() {
     fi
 
     cd "$src"
-    # Fits upstream's Cargo.lock to the patched manifests; every other entry keeps its locked version.
+    # Fits upstream's Cargo.lock to the patched manifests.
+    cp Cargo.lock "$work/upstream.lock"
     cargo metadata --format-version 1 > /dev/null
+    check_lock_kept
     cargo build --locked --bin wstunnel --target "$triple" "${flags[@]}"
 
     local profile=release

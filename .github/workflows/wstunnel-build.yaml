@@ -224,7 +224,10 @@ jobs:
               echo "::error::revision must be a positive integer, got '$REVISION'"
               exit 1
           fi
-          patches="$(sed -n 's/^Subject: \[PATCH[^]]*\] //p' external/wstunnel/patches/*.patch | sed 's/^/- /')"
+          # mailinfo unfolds the Subject header that format-patch wraps, and drops its [PATCH n/m].
+          patches="$(for patch in external/wstunnel/patches/*.patch; do
+              git mailinfo /dev/null /dev/null < "$patch" | sed -n 's/^Subject: /- /p'
+          done)"
           notes="wstunnel $VERSION from upstream tag $UPSTREAM_TAG (commit $UPSTREAM_COMMIT), with these patches from \
           https://github.com/erebe/wstunnel/pull/575, which upstream has not released yet:
 
