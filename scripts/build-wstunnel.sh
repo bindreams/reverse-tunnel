@@ -7,7 +7,7 @@
 #        build-wstunnel.sh pack <bins-dir> <out-dir>   packs <bins-dir>/<target>/ for every target into <out-dir>,
 #                                                      with SHA256SUMS
 #        build-wstunnel.sh --pins                      prints the pins as name=value lines, and nothing else
-# Needs git, rustup with the pinned Rust and the target installed, and on Linux musl-gcc. `pack` needs GNU tar, gzip,
+# Needs bash 4.4+, git, rustup with the pinned Rust and the target installed, and on Linux musl-gcc. `pack` needs GNU tar, gzip,
 # zip and sha256sum.
 #
 # To move to a new upstream tag: rebase branch rt/<tag> of github.com/bindreams/wstunnel onto it, leaving Cargo.lock
