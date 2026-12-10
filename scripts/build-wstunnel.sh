@@ -117,9 +117,10 @@ build() {
         lg_page=14
     fi
     export JEMALLOC_SYS_WITH_LG_PAGE="$lg_page"
-    # cc-rs looks for aarch64-linux-musl-gcc on an aarch64 host; Ubuntu's musl-tools has only musl-gcc.
+    # cc-rs looks for aarch64-linux-musl-gcc on an aarch64 host; Ubuntu's musl-tools has only musl-gcc. Ubuntu's arm64
+    # gcc outlines atomics into libgcc helpers that need glibc's __getauxval, which a musl link lacks.
     if [[ "$triple" == aarch64-unknown-linux-musl ]]; then
-        export CC_aarch64_unknown_linux_musl=musl-gcc
+        export CC_aarch64_unknown_linux_musl=musl-gcc CFLAGS_aarch64_unknown_linux_musl=-mno-outline-atomics
     fi
 
     cd "$src"
