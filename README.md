@@ -103,16 +103,23 @@ Invoke-WebRequest -Uri https://github.com/bindreams/reverse-tunnel/releases/late
 
 ## Set up a client
 
-Clients need [websocat](https://github.com/vi/websocat) on their `PATH`: a binary from its
-[releases](https://github.com/vi/websocat/releases), `brew install websocat`, or `cargo install websocat`. Then add
+Clients need [wstunnel](https://github.com/erebe/wstunnel) on their `PATH`: a binary from its
+[releases](https://github.com/erebe/wstunnel/releases), `brew install wstunnel`, or `scoop install wstunnel`. Then add
 this to `~/.ssh/config`, with the host's name in place of `myhost` and the tunnel domain in place of
 `tunnel.example.com`:
 
 ```ssh-config
 Host myhost
     HostName ssh.myhost.tunnel.example.com
-    ProxyCommand websocat --binary wss://%h/
+    ProxyCommand wstunnel client --log-lvl WARN --tls-verify-certificate --websocket-mask-frame -L stdio://%h:22 wss://%h
 ```
+
+wstunnel checks the bridge's certificate only with `--tls-verify-certificate`, and the host accepts only the masked
+frames that `--websocket-mask-frame` sends. The host ignores the destination after `stdio://`: the name the client
+connects to picks the service.
+
+Any WebSocket client that relays stdin and stdout as binary messages works the same way. websocat 1.x on Windows stops
+sending partway through a long upload ([#143](https://github.com/bindreams/reverse-tunnel/issues/143)).
 
 `ssh myhost` now reaches the host's sshd, at its `ssh` service (when it is `type: tcp`, whatever its port). Any other
 TCP service the host publishes (`type: tcp`, below) is reached the same way, at its own `<service>.<host>.T`.
@@ -132,7 +139,7 @@ services:
 ```
 
 Add a service under `services:`, with its local port and a `type`: `http` for a web service, which a browser reaches,
-or `tcp` for anything else, which needs websocat on the connecting side. A service `jellyfin` on this host is
+or `tcp` for anything else, which needs wstunnel on the connecting side. A service `jellyfin` on this host is
 published at `jellyfin.<host>.T`; the `default` service also at `<host>.T`.
 
 ```yaml

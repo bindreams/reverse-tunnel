@@ -181,7 +181,7 @@ class Stack:
 
     def ssh_popen(self, command: str, output) -> subprocess.Popen:
         cmd, env = self.ssh_command(command)
-        # Its own process group, so that `end_session` takes the ProxyCommand's websocat with it.
+        # Its own process group, so that `end_session` takes the ProxyCommand's wstunnel with it.
         return subprocess.Popen(cmd, env=env, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
 
     @staticmethod
