@@ -12,6 +12,8 @@ set -euo pipefail
 # `build` runs in $(...), which does not inherit -e otherwise.
 shopt -s inherit_errexit
 
+source "$(dirname -- "${BASH_SOURCE[0]}")/pack.sh"
+
 frp_module=github.com/fatedier/frp
 frp_version=0.71.1
 go_version=1.27.4
@@ -68,36 +70,6 @@ build() {
     echo "$dir/$tool$ext"
 }
 
-# Packs the binaries into <out>/<name>.zip on Windows, <out>/<name>.tar.gz elsewhere, with fixed metadata.
-pack() {
-    local goos="$1" name="$2"
-    shift 2
-    local stage="$work/stage/$name"
-    mkdir -p "$stage"
-    chmod 755 "$stage"
-    install -m 644 "$license" "$stage/LICENSE"
-    local files=("$name/LICENSE")
-    local bin
-    for bin in "$@"; do
-        install -m 755 "$bin" "$stage/"
-        files+=("$name/$(basename "$bin")")
-    done
-
-    if [[ "$goos" == windows ]]; then
-        # A zip stores local time from 1980 on.
-        TZ=UTC touch -d '1980-01-01 00:00:00' "$stage"/*
-        # zip adds to an existing archive.
-        rm -f "$out/$name.zip"
-        (cd "$work/stage" && TZ=UTC zip -X -q "$out/$name.zip" "${files[@]}")
-        archives+=("$name.zip")
-    else
-        tar --sort=name --format=gnu --owner=0 --group=0 --numeric-owner --mtime=@0 \
-            -C "$work/stage" -cf - "$name" \
-            | gzip -n > "$out/$name.tar.gz"
-        archives+=("$name.tar.gz")
-    fi
-}
-
 main() {
     if [[ $# -ne 1 ]]; then
         echo "usage: $0 <out-dir> | --pins" >&2
@@ -142,11 +114,16 @@ main() {
             go version -m "$bin"
             bins+=("$bin")
         done
-        pack "$goos" "frp_${frp_version}-go${go_version}_${goos}_${goarch}" "${bins[@]}"
+        local kind=unix
+        if [[ "$goos" == windows ]]; then
+            kind=windows
+        fi
+        local archive
+        archive="$(pack_archive "$out" "frp_${frp_version}-go${go_version}_${goos}_${goarch}" "$kind" "$license" "${bins[@]}")"
+        archives+=("$archive")
     done
 
-    (cd "$out" && sha256sum "${archives[@]}" > SHA256SUMS)
-    cat "$out/SHA256SUMS"
+    write_sums "$out" "${archives[@]}"
 }
 
 main "$@"
