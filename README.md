@@ -111,15 +111,17 @@ this to `~/.ssh/config`, with the host's name in place of `myhost` and the tunne
 ```ssh-config
 Host myhost
     HostName ssh.myhost.tunnel.example.com
-    ProxyCommand wstunnel client --log-lvl WARN --tls-verify-certificate --websocket-mask-frame -L stdio://%h:22 wss://%h
+    ProxyCommand wstunnel client --log-lvl WARN --connection-retry-max-backoff 10s --tls-verify-certificate --websocket-mask-frame -L stdio://%h:22 wss://%h
 ```
 
 wstunnel checks the bridge's certificate only with `--tls-verify-certificate`, and the host accepts only the masked
-frames that `--websocket-mask-frame` sends. The host ignores the destination after `stdio://`: the name the client
-connects to picks the service.
+frames that `--websocket-mask-frame` sends. `--connection-retry-max-backoff 10s` makes `ssh` fail within 10 seconds
+when the bridge cannot be reached; wstunnel's default keeps retrying for 5 minutes. The host ignores the destination
+after `stdio://`: the name the client connects to picks the service.
 
-Any WebSocket client that relays stdin and stdout as binary messages works the same way. websocat 1.x on Windows stops
-sending partway through a long upload ([#143](https://github.com/bindreams/reverse-tunnel/issues/143)).
+Another WebSocket client works if it sends the service's name as `Host` and stdin as masked binary messages of up to
+1 MiB. websocat 1.14.2 does, but on Windows it stops sending partway through a long upload
+([#143](https://github.com/bindreams/reverse-tunnel/issues/143)).
 
 `ssh myhost` now reaches the host's sshd, at its `ssh` service (when it is `type: tcp`, whatever its port). Any other
 TCP service the host publishes (`type: tcp`, below) is reached the same way, at its own `<service>.<host>.T`.
