@@ -120,13 +120,15 @@ Then add this to `~/.ssh/config`, with the host's name in place of `myhost` and 
 ```ssh-config
 Host myhost
     HostName ssh.myhost.tunnel.example.com
-    ProxyCommand wstunnel client --log-lvl WARN --connection-retry-max-backoff 10s --tls-verify-certificate --websocket-mask-frame -L stdio://%h:22 wss://%h
+    ProxyCommand wstunnel client --log-lvl WARN --connection-retry-max-backoff 10s --dns-resolver system://0.0.0.0 --tls-verify-certificate --websocket-mask-frame -L stdio://%h:22 wss://%h
 ```
 
 wstunnel checks the bridge's certificate only with `--tls-verify-certificate`, and the host accepts only the masked
 frames that `--websocket-mask-frame` sends. `--connection-retry-max-backoff 10s` makes `ssh` fail after about 11 seconds
-when the bridge cannot be reached; wstunnel's default keeps retrying for 5 minutes. The host ignores the destination
-after `stdio://`: the name the client connects to picks the service.
+when the bridge cannot be reached; wstunnel's default keeps retrying for 5 minutes. `--dns-resolver system://0.0.0.0`
+looks the bridge up the way `ssh` does; by default wstunnel queries DNS servers itself, on Linux and macOS only those in
+`/etc/resolv.conf`, which misses the per-domain resolvers macOS keeps elsewhere, such as a VPN's. The host ignores the
+destination after `stdio://`: the name the client connects to picks the service.
 
 Another WebSocket client works if it sends the service's public name (`<service>.<host>.T`) as `Host` and stdin as
 masked binary messages of up to 1 MiB. websocat 1.14.2 with `--binary` does, but on Windows it stops sending partway
