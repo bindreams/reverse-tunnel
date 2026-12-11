@@ -13,8 +13,10 @@ on:
   pull_request:
     paths:
       - scripts/build-frp.sh
+      - scripts/pack.sh
       - .github/workflows/frp-build.yaml
       - .github/actions/defender-live/**
+      - .github/actions/extract-archive/**
       - .github/scripts/**
       - server/ctl/**
       - server/pyproject.toml
@@ -126,17 +128,10 @@ jobs:
           name: frp
           path: dist
 
-      - name: Extract the zip in the workspace
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: Expand-Archive -Path "dist\$env:NAME.zip" -DestinationPath frp
-      - name: Extract the archive
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euxo pipefail
-          mkdir frp
-          tar -xzf "dist/$NAME.tar.gz" -C frp
+      - uses: ./.github/actions/extract-archive
+        with:
+          archive: dist/${{ env.NAME }}${{ runner.os == 'Windows' && '.zip' || '.tar.gz' }}
+          dest: frp
 
       # The config as src/frpc.rs renders it for the YAML in src/frpc_tests.rs.
       - name: frpc verify accepts a rendered config
@@ -303,37 +298,6 @@ jobs:
           # Full history so the ancestry check can resolve origin/main.
           fetch-depth: 0
 
-      # `workflow_dispatch` accepts --ref, so without this a draft can be built from unmerged code.
-      - name: Verify the release commit is on main
-        env:
-          SHA: ${{ github.sha }}
-        shell: bash
-        run: bash .github/scripts/assert-on-main.sh "$SHA"
-
-      - name: Tag from the revision
-        id: tag
-        env:
-          REVISION: ${{ inputs.revision }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! "$REVISION" =~ ^[1-9][0-9]*$ ]]; then
-              echo "::error::revision must be a positive integer, got '$REVISION'"
-              exit 1
-          fi
-          echo "tag=frp-v$FRP_VERSION-go$GO_VERSION-$REVISION" >> "$GITHUB_OUTPUT"
-
-      - name: Fail if the tag or the release exists
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ steps.tag.outputs.tag }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash .github/scripts/assert-tag-absent.sh "$TAG"
-          bash .github/scripts/assert-release-absent.sh "$TAG"
-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: frp
@@ -343,20 +307,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ steps.tag.outputs.tag }}
+          REVISION: ${{ inputs.revision }}
           SHA: ${{ github.sha }}
         shell: bash
         run: |
           set -euo pipefail
-          (cd dist && sha256sum -c SHA256SUMS)
           notes="frp $FRP_VERSION built with Go $GO_VERSION, whose crypto/x509 and TLS 1.3 accept ML-DSA certificates; \
           official frp builds use an older Go, which does not. Source: module github.com/fatedier/frp@v$FRP_VERSION from \
           the Go module proxy, sum $FRP_SUM. Built by scripts/build-frp.sh at $SHA."
-          URL="$(gh release create "$TAG" dist/* \
-            --draft \
-            --latest=false \
-            --target "$SHA" \
-            --title "frp $FRP_VERSION built with Go $GO_VERSION" \
-            --notes "$notes")"
-          echo "Draft release created for commit $SHA:"
-          echo "  $URL"
+          bash .github/scripts/create-draft-release.sh "frp-v$FRP_VERSION-go$GO_VERSION" "$REVISION" "$SHA" \
+              "frp $FRP_VERSION built with Go $GO_VERSION" "$notes" dist

@@ -1,0 +1,188 @@
+name: wstunnel build
+
+# wstunnel from upstream's release tag with our patches (external/wstunnel/patches), until upstream releases them. A
+# dispatch creates a draft release; the owner publishes it.
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: "Release revision, a positive integer; published releases are immutable, so a redo takes the next"
+        required: true
+        default: "1"
+        type: string
+  pull_request:
+    paths:
+      - scripts/build-wstunnel.sh
+      - scripts/pack.sh
+      - external/wstunnel/**
+      - .github/workflows/wstunnel-build.yaml
+      - .github/actions/defender-live/**
+      - .github/actions/extract-archive/**
+      - .github/scripts/**
+
+# One dispatch at a time: GitHub lets two drafts share a tag, so concurrent runs could both pass the absence checks.
+concurrency:
+  group: wstunnel-build-${{ github.event_name == 'workflow_dispatch' && 'release' || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  pins:
+    name: Pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      wstunnel_version: ${{ steps.pins.outputs.wstunnel_version }}
+      rust_version: ${{ steps.pins.outputs.rust_version }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Read the pins from the script
+        id: pins
+        shell: bash
+        run: bash scripts/build-wstunnel.sh --pins | tee -a "$GITHUB_OUTPUT"
+      - name: Read the targets from the script
+        id: matrix
+        shell: bash
+        run: echo "matrix=$(bash scripts/build-wstunnel.sh --matrix)" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: pins
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.pins.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install Rust
+        shell: bash
+        env:
+          RUST_VERSION: ${{ needs.pins.outputs.rust_version }}
+          TRIPLE: ${{ matrix.triple }}
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --target "$TRIPLE"
+
+      - name: Install musl-tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      # The script needs bash 4.4+; macOS ships 3.2.
+      - name: Install bash
+        if: runner.os == 'macOS'
+        run: brew install bash
+
+      - name: Build and test
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          bash_bin=bash
+          if [[ "$RUNNER_OS" == macOS ]]; then
+              bash_bin="$(brew --prefix)/bin/bash"
+          fi
+          "$bash_bin" scripts/build-wstunnel.sh build "$TARGET" "bins/$TARGET"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.target }}
+          path: bins/${{ matrix.target }}
+          if-no-files-found: error
+
+  pack:
+    name: Pack
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Each artifact lands in bins/<artifact name>, the layout `pack` reads.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: bins
+      - name: Pack
+        shell: bash
+        run: bash scripts/build-wstunnel.sh pack bins dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wstunnel
+          path: dist
+          if-no-files-found: error
+
+  check:
+    name: Check (${{ matrix.target }})
+    needs: [pins, pack]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.pins.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    # Room for defender-live's own limit, so that it fails its step first.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Defender live with no exclusions before the zip lands, so that it scans it.
+      - uses: ./.github/actions/defender-live
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: wstunnel
+          path: dist
+
+      - uses: ./.github/actions/extract-archive
+        with:
+          archive: dist/${{ matrix.archive }}
+          dest: wstunnel
+
+      - name: The archived wstunnel runs and reports its version
+        shell: bash
+        env:
+          ARCHIVE: ${{ matrix.archive }}
+          VERSION: ${{ needs.pins.outputs.wstunnel_version }}
+        run: |
+          set -euxo pipefail
+          name="${ARCHIVE%.zip}"
+          name="${name%.tar.gz}"
+          # Assigned first, so that a failing exit status fails the step.
+          out="$("wstunnel/$name/wstunnel" --version)"
+          [[ "$out" == "wstunnel-cli $VERSION" ]]
+
+  release:
+    name: Create draft release
+    needs: [pins, check]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # `write` also lets `gh release view` see drafts.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Full history so the ancestry check can resolve origin/main.
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: wstunnel
+          path: dist
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REVISION: ${{ inputs.revision }}
+          SHA: ${{ github.sha }}
+          VERSION: ${{ needs.pins.outputs.wstunnel_version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          notes="$(bash scripts/build-wstunnel.sh --notes "$SHA")"
+          bash .github/scripts/create-draft-release.sh "wstunnel-v$VERSION" "$REVISION" "$SHA" \
+              "wstunnel $VERSION with reverse-tunnel's patches" "$notes" dist

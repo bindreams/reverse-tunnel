@@ -1,0 +1,46 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "enabledManagers": [
+    "custom.regex"
+  ],
+  "baseBranchPatterns": [
+    "azhukova/dev"
+  ],
+  "minimumReleaseAge": "7 days",
+  "automerge": false,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "A bump whose patches no longer apply fails the wstunnel build",
+      "managerFilePatterns": [
+        "/^scripts/build-wstunnel\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: depName=(?<depName>\\S+)\\nwstunnel_tag=(?<currentValue>\\S+)\\nwstunnel_commit=(?<currentDigest>[0-9a-f]{40})\\n"
+      ],
+      "datasourceTemplate": "github-tags"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Upstream has a stray v666.6.6 tag that would otherwise be the newest major and hide a real one",
+      "matchDepNames": [
+        "erebe/wstunnel"
+      ],
+      "allowedVersions": "<100"
+    },
+    {
+      "description": "A moved upstream tag fails the build's pin check rather than arriving as an update",
+      "matchDepNames": [
+        "erebe/wstunnel"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "enabled": false
+    }
+  ]
+}
