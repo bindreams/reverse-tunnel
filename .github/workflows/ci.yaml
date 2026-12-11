@@ -145,15 +145,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: cargo build --locked --release --bin reverse-tunnel
-      - name: Install sshd and websocat
+      - name: Install sshd and wstunnel
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends openssh-server
           sudo systemctl enable --now ssh
-          curl -fsSL -X GET -o websocat https://github.com/vi/websocat/releases/download/v1.14.1/websocat.x86_64-unknown-linux-musl
-          echo '66f8dd3a0394761556339117f8bb5123bddefd44e087af2a72ec22b0bd08d514  websocat' | sha256sum -c -
-          sudo install -m 755 websocat /usr/local/bin/websocat
+          curl -fsSL -X GET -o wstunnel.tar.gz https://github.com/bindreams/reverse-tunnel/releases/download/wstunnel-v11.1.0-1/wstunnel_11.1.0-patched_linux_amd64.tar.gz
+          echo '1b4caa2a26c025914e059fb5cc6f6e7dffd812df478a33b40221e50c11cc46c6  wstunnel.tar.gz' | sha256sum -c -
+          tar -xzf wstunnel.tar.gz wstunnel_11.1.0-patched_linux_amd64/wstunnel
+          sudo install -m 755 wstunnel_11.1.0-patched_linux_amd64/wstunnel /usr/local/bin/wstunnel
       - run: docker network create gateway
       # The step timeout, not the job's, so the logs step still runs.
       - name: Run the end-to-end tests
