@@ -120,6 +120,7 @@ Then add this to `~/.ssh/config`, with the host's name in place of `myhost` and 
 ```ssh-config
 Host myhost
     HostName ssh.myhost.tunnel.example.com
+    ServerAliveInterval 30
     ProxyCommand wstunnel client --log-lvl WARN --connection-retry-max-backoff 10s --dns-resolver system://0.0.0.0 --tls-verify-certificate --websocket-mask-frame --websocket-ping-frequency 0s -L stdio://%h:22 wss://%h
 ```
 
@@ -129,8 +130,8 @@ when the bridge cannot be reached; wstunnel's default keeps retrying for 5 minut
 after `stdio://`: the name the client connects to picks the service.
 
 `--websocket-ping-frequency 0s` turns off wstunnel's pings: after the client has been suspended for a few minutes, as a
-laptop is in sleep, wstunnel sends every missed ping at once and closes a working session. For keepalive, set ssh's
-`ServerAliveInterval` instead.
+laptop is in sleep, wstunnel sends every missed ping at once and closes a working session. ssh's `ServerAliveInterval
+30` keeps an idle connection alive instead.
 
 `--dns-resolver system://0.0.0.0` makes wstunnel look the bridge up through the operating system. By default it queries
 DNS servers itself, on Linux and macOS only those in `/etc/resolv.conf`, which misses the per-domain resolvers macOS
