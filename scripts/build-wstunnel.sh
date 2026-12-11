@@ -3,22 +3,24 @@
 # what they carry.
 #
 # Usage: build-wstunnel.sh build <target> <out-dir>   writes <out-dir>/wstunnel[.exe] and <out-dir>/LICENSE, then runs
-#                                                      the stdio tests; run it on a host of the target's OS and arch
+#                                                      the stdio tests on that binary; run it on the target's runner
 #        build-wstunnel.sh pack <bins-dir> <out-dir>   packs <bins-dir>/<target>/ for every target into <out-dir>,
 #                                                      with SHA256SUMS
 #        build-wstunnel.sh --pins                      prints the pins as name=value lines, and nothing else
+#        build-wstunnel.sh --matrix                    prints the targets as a GitHub Actions matrix (JSON)
+#        build-wstunnel.sh --notes <sha>               prints release notes for a build of commit <sha>
 # Release archives come only from .github/workflows/wstunnel-build.yaml on fresh hosted runners. Elsewhere the build
 # also takes the caller's environment (RUSTFLAGS, CFLAGS and the like) and any .cargo/config.toml in a directory above
 # the temporary one, which on Windows includes the user's own ~/.cargo/config.toml.
 #
-# Needs bash 4.4+, git, rustup with the pinned Rust and the target installed, and on Linux musl-gcc. `pack` needs GNU tar, gzip,
-# zip and sha256sum.
+# Needs bash 4.4+, git, rustup with the pinned Rust and the target installed, and on Linux musl-gcc. `pack` needs GNU
+# tar, gzip, zip and sha256sum.
 #
-# To move to a new upstream tag: rebase branch rt/<tag> of github.com/bindreams/wstunnel onto it, leaving Cargo.lock
-# alone (the build fits it to the patched manifests); set rust_version to the newest patch release of the new tag's
-# RUST_VERSION; rewrite the patches with
-#   git format-patch --zero-commit --no-signature -o external/wstunnel/patches <tag>..rt/<tag>
-# Then a new release, and the README and e2e moved to it.
+# To move to upstream tag <new>: rebase <old>..rt/<old> of github.com/bindreams/wstunnel onto <new> as branch rt/<new>,
+# leaving Cargo.lock alone (the build fits it to the patched manifests); set rust_version to the newest patch release
+# of <new>'s RUST_VERSION; rewrite the patches with
+#   git format-patch --zero-commit --no-signature -o external/wstunnel/patches <new>..rt/<new>
+# Then a new release.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -32,16 +34,17 @@ rust_version=1.97.1
 
 patches="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../external/wstunnel/patches" && pwd)"
 
-# <target> <rust triple> <cargo flags...>, as upstream's release workflow builds them.
+# <target> <rust triple> <runner> <cargo profile> [cargo flags...], as upstream's release workflow builds them. Each
+# target runs on a runner of its own OS and architecture, because `build` also runs the tests.
 targets=(
-    "linux_amd64 x86_64-unknown-linux-musl --release --features=jemalloc"
-    "linux_arm64 aarch64-unknown-linux-musl --release --features=jemalloc"
-    "darwin_amd64 x86_64-apple-darwin --release --features=jemalloc"
-    "darwin_arm64 aarch64-apple-darwin --release --features=jemalloc"
-    "windows_amd64 x86_64-pc-windows-msvc --profile release-with-symbols"
+    "linux_amd64 x86_64-unknown-linux-musl ubuntu-latest release --features=jemalloc"
+    "linux_arm64 aarch64-unknown-linux-musl ubuntu-24.04-arm release --features=jemalloc"
+    "darwin_amd64 x86_64-apple-darwin macos-26-intel release --features=jemalloc"
+    "darwin_arm64 aarch64-apple-darwin macos-latest release --features=jemalloc"
+    "windows_amd64 x86_64-pc-windows-msvc windows-2022 release-with-symbols"
 )
 
-# Sets `triple` and `flags` for target $1; fails on an unknown target.
+# Sets triple, runner, profile, flags, exe, kind and archive for target $1; fails on an unknown target.
 find_target() {
     local entry
     for entry in "${targets[@]}"; do
@@ -49,7 +52,16 @@ find_target() {
         read -ra fields <<<"$entry"
         if [[ "${fields[0]}" == "$1" ]]; then
             triple="${fields[1]}"
-            flags=("${fields[@]:2}")
+            runner="${fields[2]}"
+            profile="${fields[3]}"
+            flags=("${fields[@]:4}")
+            exe=""
+            kind=unix
+            if [[ "$triple" == *-windows-* ]]; then
+                exe=.exe
+                kind=windows
+            fi
+            archive="wstunnel_${wstunnel_version}-patched_$1"
             return
         fi
     done
@@ -57,7 +69,6 @@ find_target() {
     exit 2
 }
 
-# The pinned Rust, and a cargo home and target directory of this run's own.
 use_pinned_rust() {
     export RUSTUP_TOOLCHAIN="$rust_version" CARGO_HOME="$work/cargo-home" CARGO_TARGET_DIR="$work/target"
     local version; version="$(rustc --version)"
@@ -88,8 +99,8 @@ lock_packages() {
 }
 
 # Fails if fitting the lock moved a crate off a version upstream locks (one version gone, another come), so that the
-# binary is built from upstream's dependency versions. A crate may gain a second version for what the patches add, or
-# lose one only what the patches remove used.
+# binary is built from upstream's dependency versions. Gaining a version (for what the patches add) or losing one (that
+# only removed code used) is allowed.
 check_lock_kept() {
     lock_packages "$work/upstream.lock" > "$work/upstream.packages"
     lock_packages Cargo.lock > "$work/fitted.packages"
@@ -134,7 +145,7 @@ check_upstream_rust() {
 
 build() {
     local target="$1" out="$2"
-    local triple flags
+    local triple runner profile flags exe kind archive
     find_target "$target"
     mkdir -p "$out"
     out="$(CDPATH= cd -- "$out" && pwd)"
@@ -163,42 +174,64 @@ build() {
     cp Cargo.lock "$work/upstream.lock"
     cargo metadata --format-version 1 > /dev/null
     check_lock_kept
-    cargo build --locked --bin wstunnel --target "$triple" "${flags[@]}"
+    cargo build --locked --bin wstunnel --target "$triple" --profile "$profile" "${flags[@]}"
 
-    local profile=release
-    if [[ "${flags[*]}" == *release-with-symbols* ]]; then
-        profile=release-with-symbols
-    fi
-    local exe=""
-    if [[ "$triple" == *windows* ]]; then
-        exe=.exe
-    fi
-    # Copied before the tests: they build their own variant of the binary into the same path.
+    # Copied before the tests, which build their own variant of the binary into the same path and are pointed at this
+    # one instead.
     install -m 755 "$CARGO_TARGET_DIR/$triple/$profile/wstunnel$exe" "$out/"
     install -m 644 LICENSE "$out/"
 
-    cargo test --locked -p wstunnel-cli --test stdio --target "$triple" "${flags[@]}"
+    WSTUNNEL_BIN="$out/wstunnel$exe" \
+        cargo test --locked -p wstunnel-cli --test stdio --target "$triple" --profile "$profile" "${flags[@]}"
 }
 
 pack() {
     local bins="$1" out="$2"
-    mkdir -p "$out"
-    out="$(CDPATH= cd -- "$out" && pwd)"
     local archives=()
     local entry
     for entry in "${targets[@]}"; do
         local target="${entry%% *}"
-        local kind=unix exe=""
-        if [[ "$target" == windows_* ]]; then
-            kind=windows
-            exe=.exe
-        fi
-        local archive
-        archive="$(pack_archive "$out" "wstunnel_${wstunnel_version}-patched_${target}" "$kind" \
-            "$bins/$target/LICENSE" "$bins/$target/wstunnel$exe")"
-        archives+=("$archive")
+        local triple runner profile flags exe kind archive
+        find_target "$target"
+        archives+=("$(pack_archive "$out" "$archive" "$kind" "$bins/$target/LICENSE" "$bins/$target/wstunnel$exe")")
     done
     write_sums "$out" "${archives[@]}"
+}
+
+matrix() {
+    local rows=()
+    local entry
+    for entry in "${targets[@]}"; do
+        local target="${entry%% *}"
+        local triple runner profile flags exe kind archive
+        find_target "$target"
+        local ext=.tar.gz
+        if [[ "$kind" == windows ]]; then
+            ext=.zip
+        fi
+        rows+=("{\"target\":\"$target\",\"triple\":\"$triple\",\"runner\":\"$runner\",\"archive\":\"$archive$ext\"}")
+    done
+    local IFS=,
+    echo "{\"include\":[${rows[*]}]}"
+}
+
+notes() {
+    local sha="$1"
+    echo "wstunnel $wstunnel_version from upstream tag $wstunnel_tag (commit $wstunnel_commit), with these patches, which"
+    echo "upstream has not released:"
+    echo
+    local patch
+    for patch in "$patches"/*.patch; do
+        # mailinfo unfolds the Subject header that format-patch wraps, and drops its [PATCH n/m].
+        local subject; subject="$(git mailinfo /dev/null /dev/null < "$patch" | sed -n 's/^Subject: //p')"
+        if [[ -z "$subject" ]]; then
+            echo "error: no subject in $patch" >&2
+            exit 1
+        fi
+        echo "- $subject"
+    done
+    echo
+    echo "Built by scripts/build-wstunnel.sh at $sha."
 }
 
 main() {
@@ -206,6 +239,16 @@ main() {
         --pins)
             printf '%s\n' "wstunnel_version=$wstunnel_version" "wstunnel_tag=$wstunnel_tag" \
                 "wstunnel_commit=$wstunnel_commit" "rust_version=$rust_version"
+            ;;
+        --matrix)
+            matrix
+            ;;
+        --notes)
+            if [[ $# -ne 2 ]]; then
+                echo "usage: $0 --notes <sha>" >&2
+                exit 2
+            fi
+            notes "$2"
             ;;
         build)
             if [[ $# -ne 3 ]]; then
@@ -222,7 +265,7 @@ main() {
             pack "$2" "$3"
             ;;
         *)
-            echo "usage: $0 build <target> <out-dir> | pack <bins-dir> <out-dir> | --pins" >&2
+            echo "usage: $0 build <target> <out-dir> | pack <bins-dir> <out-dir> | --pins | --matrix | --notes <sha>" >&2
             exit 2
             ;;
     esac

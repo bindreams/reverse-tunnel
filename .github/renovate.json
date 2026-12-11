@@ -14,7 +14,7 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "The upstream tag and commit scripts/build-wstunnel.sh builds; a bump whose patches no longer apply fails the wstunnel build",
+      "description": "A bump whose patches no longer apply fails the wstunnel build",
       "managerFilePatterns": [
         "/^scripts/build-wstunnel\\.sh$/"
       ],

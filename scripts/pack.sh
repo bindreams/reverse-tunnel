@@ -3,10 +3,14 @@
 # Usage: pack_archive <out-dir> <name> <windows|unix> <license-file> <file>...
 # Packs <out-dir>/<name>.zip (windows) or <out-dir>/<name>.tar.gz holding <name>/LICENSE and each file, with fixed
 # modes and times so that the same inputs give the same bytes. Prints the archive's file name.
-pack_archive() {
-    local out="$1" name="$2" kind="$3" license="$4"
+pack_archive() (
+    mkdir -p "$1"
+    local out; out="$(CDPATH= cd -- "$1" && pwd)"
+    local name="$2" kind="$3" license="$4"
     shift 4
     local stage; stage="$(mktemp -d)"
+    # The body is a subshell, so this trap is its own.
+    trap 'rm -rf -- "$stage"' EXIT
     mkdir "$stage/$name"
     chmod 755 "$stage/$name"
     install -m 644 "$license" "$stage/$name/LICENSE"
@@ -31,9 +35,8 @@ pack_archive() {
             -C "$stage" -cf - "$name" \
             | gzip -n > "$out/$archive"
     fi
-    rm -rf -- "$stage"
     echo "$archive"
-}
+)
 
 # Usage: write_sums <out-dir> <archive>...
 # Writes <out-dir>/SHA256SUMS for the archives and prints it.
