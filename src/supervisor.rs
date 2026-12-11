@@ -38,7 +38,7 @@ const CHECK_PORT: u16 = 1;
 /// How long a client has to finish the WebSocket handshake.
 const HANDSHAKE_WITHIN: Duration = Duration::from_secs(60);
 
-/// The largest WebSocket message or frame accepted; SSH over `websocat --binary` sends small ones.
+/// The largest WebSocket message or frame accepted; wstunnel sends at most 128 KiB.
 const MAX_MESSAGE: usize = 1 << 20;
 
 /// What `run` and `run --check` share.

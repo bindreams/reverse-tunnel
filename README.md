@@ -103,16 +103,51 @@ Invoke-WebRequest -Uri https://github.com/bindreams/reverse-tunnel/releases/late
 
 ## Set up a client
 
-Clients need [websocat](https://github.com/vi/websocat) on their `PATH`: a binary from its
-[releases](https://github.com/vi/websocat/releases), `brew install websocat`, or `cargo install websocat`. Then add
-this to `~/.ssh/config`, with the host's name in place of `myhost` and the tunnel domain in place of
+Clients need [wstunnel](https://github.com/erebe/wstunnel) on their `PATH`:
+
+- **Windows (x64):** the build from this project's
+  [wstunnel-v11.1.0-1](https://github.com/bindreams/reverse-tunnel/releases/tag/wstunnel-v11.1.0-1) release.
+  Upstream's Windows builds end the session when a single read of ssh's encrypted stream returns the byte `0x03`, and
+  ignore ctrl+c while they retry a connection. The release adds the fix from
+  [erebe/wstunnel#575](https://github.com/erebe/wstunnel/pull/575), which upstream has not released yet. It has no
+  Windows arm64 or 32-bit build.
+- **Linux and macOS:** wstunnel 11.1.0 from upstream's [releases](https://github.com/erebe/wstunnel/releases),
+  `brew install wstunnel`, or the same release as above, whose patches leave the client unchanged there.
+
+Then add this to `~/.ssh/config`, with the host's name in place of `myhost` and the tunnel domain in place of
 `tunnel.example.com`:
 
 ```ssh-config
 Host myhost
     HostName ssh.myhost.tunnel.example.com
-    ProxyCommand websocat --binary wss://%h/
+    ServerAliveInterval 30
+    ProxyCommand wstunnel client --log-lvl WARN --connection-retry-max-backoff 10s --dns-resolver system://0.0.0.0 --tls-verify-certificate --websocket-mask-frame --websocket-ping-frequency 0s -L stdio://%h:22 wss://%h
 ```
+
+wstunnel checks the bridge's certificate only with `--tls-verify-certificate`, and the host accepts only the masked
+frames that `--websocket-mask-frame` sends. `--connection-retry-max-backoff 10s` makes `ssh` fail after about 11 seconds
+when the bridge cannot be reached; wstunnel's default keeps retrying for 5 minutes. The host ignores the destination
+after `stdio://`: the name the client connects to picks the service.
+
+`--websocket-ping-frequency 0s` turns off wstunnel's pings: after the client has been suspended for a few minutes, as a
+laptop is in sleep, wstunnel sends every missed ping at once and closes a working session. ssh's `ServerAliveInterval
+30` keeps an idle connection alive instead.
+
+`--dns-resolver system://0.0.0.0` makes wstunnel look the bridge up through the operating system. By default it queries
+DNS servers itself, on Linux and macOS only those in `/etc/resolv.conf`, which misses the per-domain resolvers macOS
+keeps elsewhere, such as a VPN's. The Linux release binaries are static (musl), so even then they read only `/etc/hosts`
+and `/etc/resolv.conf`, without NSS modules such as mDNS.
+
+When `HTTP_PROXY` is set, wstunnel connects to the bridge through that proxy, and it ignores `NO_PROXY`. Unset
+`HTTP_PROXY` for `ssh` if that proxy cannot reach the bridge.
+
+wstunnel accepts `NO_COLOR` only unset, `true` or `false`; with another value `ssh` fails with wstunnel's `invalid value
+... for '--no-color'`. Set `NO_COLOR=true`, which still turns colour off in other programs
+([erebe/wstunnel#547](https://github.com/erebe/wstunnel/pull/547)).
+
+Another WebSocket client works if it sends the service's public name (`<service>.<host>.T`) as `Host` and stdin as
+masked binary messages of up to 1 MiB. websocat 1.14.2 with `--binary` does, but on Windows it stops sending partway
+through a long upload ([#143](https://github.com/bindreams/reverse-tunnel/issues/143)).
 
 `ssh myhost` now reaches the host's sshd, at its `ssh` service (when it is `type: tcp`, whatever its port). Any other
 TCP service the host publishes (`type: tcp`, below) is reached the same way, at its own `<service>.<host>.T`.
@@ -132,7 +167,7 @@ services:
 ```
 
 Add a service under `services:`, with its local port and a `type`: `http` for a web service, which a browser reaches,
-or `tcp` for anything else, which needs websocat on the connecting side. A service `jellyfin` on this host is
+or `tcp` for anything else, which needs wstunnel or another WebSocket client on the connecting side. A service `jellyfin` on this host is
 published at `jellyfin.<host>.T`; the `default` service also at `<host>.T`.
 
 ```yaml
