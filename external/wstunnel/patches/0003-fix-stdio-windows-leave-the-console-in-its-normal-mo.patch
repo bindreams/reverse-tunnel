@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: bindreams <28830446+bindreams@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 17:18:27 +0100
+Subject: [PATCH 3/4] fix(stdio/windows): leave the console in its normal mode,
+ so ctrl+c is a signal and every stdin byte is data
+
+---
+ wstunnel/Cargo.toml                            |  1 -
+ wstunnel/src/protocols/stdio/server_windows.rs | 13 ++++---------
+ 2 files changed, 4 insertions(+), 10 deletions(-)
+
+diff --git a/wstunnel/Cargo.toml b/wstunnel/Cargo.toml
+index afdc8ad..6f11f1d 100644
+--- a/wstunnel/Cargo.toml
++++ b/wstunnel/Cargo.toml
+@@ -68,7 +68,6 @@ hickory-resolver = { version = "0.26.3", default-features = false, features = ["
+ aws-lc-rs = { version = "*", optional = true }
+ 
+ [target.'cfg(not(target_family = "unix"))'.dependencies]
+-crossterm = { version = "0.29.0" }
+ tokio-util = { version = "0.7.20", features = ["io"] }
+ 
+ [target.'cfg(target_family = "unix")'.dependencies]
+diff --git a/wstunnel/src/protocols/stdio/server_windows.rs b/wstunnel/src/protocols/stdio/server_windows.rs
+index 9e9a8f0..f25bf29 100644
+--- a/wstunnel/src/protocols/stdio/server_windows.rs
++++ b/wstunnel/src/protocols/stdio/server_windows.rs
+@@ -13,9 +13,7 @@ use tokio_util::io::StreamReader;
+ use tracing::info;
+ 
+ pub async fn run_server() -> Result<((impl AsyncRead, tokio::io::DuplexStream), oneshot::Sender<()>), anyhow::Error> {
+-    info!("Starting STDIO server. Press ctrl+c twice to exit");
+-
+-    crossterm::terminal::enable_raw_mode()?;
++    info!("Starting STDIO server");
+ 
+     let stdin = io::stdin();
+     let (send, recv) = tokio::sync::mpsc::unbounded_channel();
+@@ -23,8 +21,7 @@ pub async fn run_server() -> Result<((impl AsyncRead, tokio::io::DuplexStream),
+     let abort_rx = Arc::new(Mutex::new(abort_rx));
+     let abort_rx2 = abort_rx.clone();
+     thread::spawn(move || {
+-        let _restore_terminal = guard((), move |_| {
+-            let _ = crossterm::terminal::disable_raw_mode();
++        let _on_exit = guard((), move |_| {
+             abort_rx.lock().close();
+         });
+         let stdin = stdin;
+@@ -33,8 +30,7 @@ pub async fn run_server() -> Result<((impl AsyncRead, tokio::io::DuplexStream),
+ 
+         loop {
+             let n = stdin.read(&mut buf).unwrap_or(0);
+-            if n == 0 || (n == 1 && buf[0] == 3) {
+-                // ctrl+c send char 3
++            if n == 0 {
+                 break;
+             }
+             if let Err(err) = send.send(Result::<_, io::Error>::Ok(BytesMut::from(&buf[..n]))) {
+@@ -49,8 +45,7 @@ pub async fn run_server() -> Result<((impl AsyncRead, tokio::io::DuplexStream),
+     let rt = tokio::runtime::Handle::current();
+     thread::spawn(move || {
+         let task = async move {
+-            let _restore_terminal = guard((), move |_| {
+-                let _ = crossterm::terminal::disable_raw_mode();
++            let _on_exit = guard((), move |_| {
+                 abort_rx2.lock().close();
+             });
+             let mut stdout = io::stdout().lock();

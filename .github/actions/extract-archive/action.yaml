@@ -1,0 +1,29 @@
+name: Extract archive
+description: Extracts a release archive (.zip or .tar.gz) into a directory.
+inputs:
+  archive:
+    description: Path to the .zip or .tar.gz
+    required: true
+  dest:
+    description: Directory to extract into; created if missing
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Extract the zip
+      if: endsWith(inputs.archive, '.zip')
+      shell: pwsh
+      env:
+        ARCHIVE: ${{ inputs.archive }}
+        DEST: ${{ inputs.dest }}
+      run: Expand-Archive -Path $env:ARCHIVE -DestinationPath $env:DEST
+    - name: Extract the tar.gz
+      if: endsWith(inputs.archive, '.tar.gz')
+      shell: bash
+      env:
+        ARCHIVE: ${{ inputs.archive }}
+        DEST: ${{ inputs.dest }}
+      run: |
+        set -euxo pipefail
+        mkdir -p "$DEST"
+        tar -xzf "$ARCHIVE" -C "$DEST"
