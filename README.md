@@ -103,9 +103,14 @@ Invoke-WebRequest -Uri https://github.com/bindreams/reverse-tunnel/releases/late
 
 ## Set up a client
 
-Clients need [wstunnel](https://github.com/erebe/wstunnel) on their `PATH`: a binary from its
-[releases](https://github.com/erebe/wstunnel/releases), `brew install wstunnel`, or `scoop install wstunnel`. Then add
-this to `~/.ssh/config`, with the host's name in place of `myhost` and the tunnel domain in place of
+Clients need [wstunnel](https://github.com/erebe/wstunnel) 11.1.0 or later on their `PATH`. On Windows, use the build
+from this project's [wstunnel-v11.1.0-1](https://github.com/bindreams/reverse-tunnel/releases/tag/wstunnel-v11.1.0-1)
+release: upstream's Windows build ends an ssh session when a lone `0x03` byte arrives on its stdin, which a long upload
+can send, and ignores ctrl+c until the bridge answers. That release carries the fix
+([erebe/wstunnel#575](https://github.com/erebe/wstunnel/pull/575)) for every platform; on Linux and macOS, upstream's
+[releases](https://github.com/erebe/wstunnel/releases) and `brew install wstunnel` work as well.
+
+Then add this to `~/.ssh/config`, with the host's name in place of `myhost` and the tunnel domain in place of
 `tunnel.example.com`:
 
 ```ssh-config

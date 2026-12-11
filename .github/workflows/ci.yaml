@@ -151,10 +151,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends openssh-server
           sudo systemctl enable --now ssh
-          curl -fsSL -X GET -o wstunnel.tar.gz https://github.com/erebe/wstunnel/releases/download/v11.1.0/wstunnel_11.1.0_linux_amd64.tar.gz
-          echo '512edf4e7bb64fc133522220123514868fae75b5bae4124b53e396787276aa23  wstunnel.tar.gz' | sha256sum -c -
-          tar -xzf wstunnel.tar.gz wstunnel
-          sudo install -m 755 wstunnel /usr/local/bin/wstunnel
+          curl -fsSL -X GET -o wstunnel.tar.gz https://github.com/bindreams/reverse-tunnel/releases/download/wstunnel-v11.1.0-1/wstunnel_11.1.0-patched_linux_amd64.tar.gz
+          echo '1b4caa2a26c025914e059fb5cc6f6e7dffd812df478a33b40221e50c11cc46c6  wstunnel.tar.gz' | sha256sum -c -
+          tar -xzf wstunnel.tar.gz wstunnel_11.1.0-patched_linux_amd64/wstunnel
+          sudo install -m 755 wstunnel_11.1.0-patched_linux_amd64/wstunnel /usr/local/bin/wstunnel
       - run: docker network create gateway
       # The step timeout, not the job's, so the logs step still runs.
       - name: Run the end-to-end tests
