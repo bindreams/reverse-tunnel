@@ -7,6 +7,10 @@
 #        build-wstunnel.sh pack <bins-dir> <out-dir>   packs <bins-dir>/<target>/ for every target into <out-dir>,
 #                                                      with SHA256SUMS
 #        build-wstunnel.sh --pins                      prints the pins as name=value lines, and nothing else
+# Release archives come only from .github/workflows/wstunnel-build.yaml on fresh hosted runners. Elsewhere the build
+# also takes the caller's environment (RUSTFLAGS, CFLAGS and the like) and any .cargo/config.toml in a directory above
+# the temporary one, which on Windows includes the user's own ~/.cargo/config.toml.
+#
 # Needs bash 4.4+, git, rustup with the pinned Rust and the target installed, and on Linux musl-gcc. `pack` needs GNU tar, gzip,
 # zip and sha256sum.
 #
@@ -53,18 +57,9 @@ find_target() {
     exit 2
 }
 
-# Settings that change the binary are fixed, and no config or cache of the caller's takes part: cargo's and those cc-rs
-# reads for the C in aws-lc-sys and jemalloc.
-fix_cargo_env() {
-    unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTC RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER
-    local name
-    while IFS= read -r name; do
-        unset "$name"
-    done < <(compgen -e \
-        | grep -E '^(CARGO_(BUILD|PROFILE|TARGET)_|((TARGET|HOST)_)?(CC|CXX|AR|CFLAGS|CXXFLAGS|CPPFLAGS|LDFLAGS|ARFLAGS)($|_)|CRATE_CC_)' \
-        || true)
+# The pinned Rust, and a cargo home and target directory of this run's own.
+use_pinned_rust() {
     export RUSTUP_TOOLCHAIN="$rust_version" CARGO_HOME="$work/cargo-home" CARGO_TARGET_DIR="$work/target"
-
     local version; version="$(rustc --version)"
     if [[ "$version" != "rustc $rust_version "* ]]; then
         echo "error: need rustc $rust_version, found $version" >&2
@@ -85,32 +80,9 @@ clone() {
     fi
 }
 
-# Cargo also reads .cargo/config.toml in every directory above the one it runs in, and the temporary directory may be
-# under the caller's home: on Windows it always is.
-check_no_parent_config() {
-    local dir; dir="$(dirname -- "$src")"
-    # Git Bash's /tmp is a mount; cargo sees the Windows path, so walk that.
-    if command -v cygpath > /dev/null; then
-        dir="$(cygpath -m "$dir")"
-    fi
-    while true; do
-        local config
-        for config in "$dir/.cargo/config.toml" "$dir/.cargo/config"; do
-            if [[ -e "$config" ]]; then
-                echo "error: $config would apply to the build; set TMPDIR to a directory outside it" >&2
-                exit 1
-            fi
-        done
-        if [[ "$dir" == "$(dirname -- "$dir")" ]]; then
-            return
-        fi
-        dir="$(dirname -- "$dir")"
-    done
-}
-
-# Prints "<name> <version>" for each registry or git package in lock file $1.
+# Prints "<name> <version>@<source>" for each registry or git package in lock file $1; a git source carries its commit.
 lock_packages() {
-    awk '/^name = / { name = $3 } /^version = / { version = $3 } /^source = / { print name, version }' "$1" \
+    awk '/^name = / { name = $3 } /^version = / { version = $3 } /^source = / { print name, version "@" $3 }' "$1" \
         | tr -d '"' \
         | sort -u
 }
@@ -119,6 +91,12 @@ lock_packages() {
 # binary is built from upstream's dependency versions. A crate may gain a second version for what the patches add, or
 # lose one only what the patches remove used.
 check_lock_kept() {
+    lock_packages "$work/upstream.lock" > "$work/upstream.packages"
+    lock_packages Cargo.lock > "$work/fitted.packages"
+    if [[ ! -s "$work/upstream.packages" ]]; then
+        echo "error: read no packages from upstream's Cargo.lock" >&2
+        exit 1
+    fi
     local changed
     changed="$(awk '
         NR == FNR { upstream[$0]; names[$1]; next }
@@ -128,7 +106,7 @@ check_lock_kept() {
                 split(pair, f, " ")
                 if (!(pair in fitted) && (f[1] in gained)) print f[1] ": " f[2] " ->" gained[f[1]]
             }
-        }' <(lock_packages "$work/upstream.lock") <(lock_packages Cargo.lock) | sort -u)"
+        }' "$work/upstream.packages" "$work/fitted.packages" | sort -u)"
     if [[ -n "$changed" ]]; then
         echo "error: the patches move crates off upstream's locked versions:" >&2
         echo "$changed" >&2
@@ -161,9 +139,8 @@ build() {
     trap 'rm -rf -- "$work"' EXIT
     src="$work/src"
 
-    fix_cargo_env
+    use_pinned_rust
     clone
-    check_no_parent_config
     check_upstream_rust
     git -C "$src" -c user.name=build-wstunnel -c user.email=build-wstunnel@invalid am --quiet "$patches"/*.patch
 
