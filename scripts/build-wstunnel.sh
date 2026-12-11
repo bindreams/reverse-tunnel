@@ -93,10 +93,13 @@ lock_packages() {
 check_lock_kept() {
     lock_packages "$work/upstream.lock" > "$work/upstream.packages"
     lock_packages Cargo.lock > "$work/fitted.packages"
-    if [[ ! -s "$work/upstream.packages" ]]; then
-        echo "error: read no packages from upstream's Cargo.lock" >&2
-        exit 1
-    fi
+    local listing
+    for listing in upstream fitted; do
+        if [[ ! -s "$work/$listing.packages" ]]; then
+            echo "error: read no packages from the $listing Cargo.lock" >&2
+            exit 1
+        fi
+    done
     local changed
     changed="$(awk '
         NR == FNR { upstream[$0]; names[$1]; next }
