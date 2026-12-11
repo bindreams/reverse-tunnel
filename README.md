@@ -120,15 +120,29 @@ Then add this to `~/.ssh/config`, with the host's name in place of `myhost` and 
 ```ssh-config
 Host myhost
     HostName ssh.myhost.tunnel.example.com
-    ProxyCommand wstunnel client --log-lvl WARN --connection-retry-max-backoff 10s --dns-resolver system://0.0.0.0 --tls-verify-certificate --websocket-mask-frame -L stdio://%h:22 wss://%h
+    ProxyCommand wstunnel client --log-lvl WARN --connection-retry-max-backoff 10s --dns-resolver system://0.0.0.0 --tls-verify-certificate --websocket-mask-frame --websocket-ping-frequency 0s -L stdio://%h:22 wss://%h
 ```
 
 wstunnel checks the bridge's certificate only with `--tls-verify-certificate`, and the host accepts only the masked
 frames that `--websocket-mask-frame` sends. `--connection-retry-max-backoff 10s` makes `ssh` fail after about 11 seconds
-when the bridge cannot be reached; wstunnel's default keeps retrying for 5 minutes. `--dns-resolver system://0.0.0.0`
-looks the bridge up the way `ssh` does; by default wstunnel queries DNS servers itself, on Linux and macOS only those in
-`/etc/resolv.conf`, which misses the per-domain resolvers macOS keeps elsewhere, such as a VPN's. The host ignores the
-destination after `stdio://`: the name the client connects to picks the service.
+when the bridge cannot be reached; wstunnel's default keeps retrying for 5 minutes. The host ignores the destination
+after `stdio://`: the name the client connects to picks the service.
+
+`--websocket-ping-frequency 0s` turns off wstunnel's pings: after the client has been suspended for a few minutes, as a
+laptop is in sleep, wstunnel sends every missed ping at once and closes a working session. For keepalive, set ssh's
+`ServerAliveInterval` instead.
+
+`--dns-resolver system://0.0.0.0` makes wstunnel look the bridge up through the operating system. By default it queries
+DNS servers itself, on Linux and macOS only those in `/etc/resolv.conf`, which misses the per-domain resolvers macOS
+keeps elsewhere, such as a VPN's. The Linux release binaries are static (musl), so even then they read only `/etc/hosts`
+and `/etc/resolv.conf`, without NSS modules such as mDNS.
+
+When `HTTP_PROXY` is set, wstunnel connects to the bridge through that proxy, and it ignores `NO_PROXY`. Unset
+`HTTP_PROXY` for `ssh` if that proxy cannot reach the bridge.
+
+wstunnel accepts `NO_COLOR` only unset, `true` or `false`; with another value `ssh` fails with wstunnel's `invalid value
+... for '--no-color'`. Set `NO_COLOR=true`, which still turns colour off in other programs
+([erebe/wstunnel#547](https://github.com/erebe/wstunnel/pull/547)).
 
 Another WebSocket client works if it sends the service's public name (`<service>.<host>.T`) as `Host` and stdin as
 masked binary messages of up to 1 MiB. websocat 1.14.2 with `--binary` does, but on Windows it stops sending partway

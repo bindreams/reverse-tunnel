@@ -410,6 +410,38 @@ def test_ssh_through_proxycommand(stack, registered):
     assert stack.ssh("whoami").stdout.strip() == getpass.getuser()
 
 
+def test_template_carries_a_long_upload(stack, registered):
+    """32 MiB of random bytes, every byte value among them, arrive intact through the template's wstunnel."""
+    data = secrets.token_bytes(32 << 20)
+    cmd, env = stack.ssh_command("sha256sum")
+    done = subprocess.run(cmd, env=env, input=data, capture_output=True, timeout=600)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.split()[0].decode() == hashlib.sha256(data).hexdigest()
+
+
+def test_template_refuses_an_untrusted_bridge(stack, registered):
+    """`--tls-verify-certificate`: the template that reaches sshd with Pebble's root trusted fails with another root."""
+    other_root = stack.tmp / "other-root.pem"
+    other_root.write_text(make_cert(T)[0])
+    cmd, env = stack.ssh_command(f"echo {MARK}")
+    assert stack.ssh_works()
+    # Failure bound: the template gives up after about 11 s.
+    env = {**env, "SSL_CERT_FILE": str(other_root)}
+    done = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode != 0 and MARK not in done.stdout, done
+
+
+def test_template_gives_up_on_an_unreachable_bridge(stack, registered):
+    """`--connection-retry-max-backoff 10s`: ssh fails in about 11 s, not after wstunnel's default 5 minutes."""
+    cmd, env = stack.ssh_command("true")
+    # TEST-NET-1 (RFC 5737): nothing answers there. A command-line option wins over the config file's HostName.
+    started = time.monotonic()
+    done = subprocess.run([cmd[0], "-oHostName=192.0.2.1", *cmd[1:]], env=env, capture_output=True, text=True,
+                          timeout=120)
+    assert done.returncode != 0, done
+    assert time.monotonic() - started < 60, "wstunnel kept retrying past the template's backoff cap"
+
+
 def test_status_and_list_show_the_host_connected(stack, registered, other):
     """Observability end to end: `logs`, `status`'s log tail, and `ctl list`."""
     login = "login to server success"
