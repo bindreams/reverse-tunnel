@@ -72,24 +72,29 @@ def _problem(crt: Path, key: Path, trust: Path) -> str | None:
     return None
 
 
-def ensure(domain: str, tls: Path) -> None:
+def ensure(domain: str, tls: Path, *, hosts_registered: bool) -> None:
     """Leave `tls/frps.crt` and `frps.key` a matching pair for `domain`; raise CertError where that needs the operator.
 
-    Once `tls/trust.pem` exists hosts may trust it, so the certificate is never replaced: any problem is an error.
-    Before that a missing or mismatched pair is regenerated, key first. The pair's certificate must be for `domain`.
+    Once `tls/trust.pem` exists or a host is registered, hosts may trust the certificate, so it is never replaced: a
+    missing or mismatched pair is an error. Before that such a pair is regenerated, key first. The pair's certificate
+    must be for `domain`.
     """
     crt = tls / "frps.crt"
     key = tls / "frps.key"
     trust = tls / "trust.pem"
+    trusted = trust.exists() or hosts_registered
+    # Rotation appends to a trust.pem that holds the old certificate: without it, hosts would be told to drop that one.
+    lost = hosts_registered and not trust.exists()
+    remedy = f"registered hosts trust the old pair: restore {tls}/ from a backup" if lost else ROTATION
     try:
         problem = _problem(crt, key, trust)
         names = None if problem else dns_names(crt.read_bytes())
     except (ValueError, TypeError, UnsupportedAlgorithm) as e:
-        raise CertError(f"unusable file in {tls}: {e}; {ROTATION}") from e
-    if problem and trust.exists():
-        raise CertError(f"{problem}; {ROTATION}")
+        raise CertError(f"unusable file in {tls}: {e}; {remedy}") from e
+    if problem and trusted:
+        raise CertError(f"{problem}; {remedy}")
     if names is not None and names != [domain]:
-        raise CertError(f"{crt} is not for {domain}; {ROTATION}")
+        raise CertError(f"{crt} is not for {domain}; {remedy}")
     if problem:
         cert_pem, key_pem = make_cert(domain)
         tls.mkdir(exist_ok=True)
