@@ -1,7 +1,9 @@
 //! Fixtures shared by unit tests of several modules.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::thread;
 
 use tempfile::TempDir;
 
@@ -67,4 +69,31 @@ impl Write for Closed {
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
+}
+
+/// Serves HTTP on a loopback port, one connection at a time, and returns the root URL. Each connection gets one request
+/// answered, with the pieces `respond` gives for its method and path (one write each, until the client leaves), and is
+/// closed.
+pub fn serve_http_on_loopback<R>(respond: impl Fn(&str, &str) -> R + Send + 'static) -> String
+where
+    R: IntoIterator<Item = Vec<u8>>,
+{
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let root = format!("http://{}", server.local_addr().unwrap());
+    thread::spawn(move || {
+        for conn in server.incoming() {
+            let mut conn = conn.unwrap();
+            let mut lines = BufReader::new(&conn).lines();
+            let request = lines.next().unwrap().unwrap();
+            // Read the whole request first: closing with unread input resets the connection.
+            while !lines.next().unwrap().unwrap().is_empty() {}
+            let mut words = request.split(' ');
+            let (method, path) = (words.next().unwrap(), words.next().unwrap());
+            // ureq drops a redirect's connection once it has the `Location` line, so a write can fail.
+            let _ = respond(method, path)
+                .into_iter()
+                .try_for_each(|piece| conn.write_all(&piece));
+        }
+    });
+    root
 }

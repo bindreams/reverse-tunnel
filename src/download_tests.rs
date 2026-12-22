@@ -1,4 +1,4 @@
-use std::io::{BufRead, BufReader, Cursor, Write};
+use std::io::{Cursor, Write};
 use std::path::Path;
 
 use flate2::Compression;
@@ -6,6 +6,7 @@ use flate2::write::GzEncoder;
 use sha2::{Digest, Sha256};
 
 use super::*;
+use crate::test_support::serve_http_on_loopback;
 
 const BINARY: &[u8] = b"the frpc binary";
 const DECOY: &[u8] = b"the frps binary";
@@ -161,34 +162,19 @@ fn download_fails_when_the_server_stalls() {
 
 #[test]
 fn download_keeps_a_slow_body_that_progresses() {
-    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/frp.tar.gz", server.local_addr().unwrap());
     let body: Vec<u8> = (0..12).collect();
     let sent = body.clone();
-    std::thread::spawn(move || {
-        let (mut conn, _) = server.accept().unwrap();
-        for line in BufReader::new(&conn).lines() {
-            if line.unwrap().is_empty() {
-                break;
-            }
-        }
-        write!(
-            conn,
-            "HTTP/1.1 200 OK
-Content-Length: {}
-
-",
-            sent.len()
-        )
-        .unwrap();
-        for byte in sent {
-            conn.write_all(&[byte]).unwrap();
-            conn.flush().unwrap();
+    let root = serve_http_on_loopback(move |_, _| {
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", sent.len());
+        let slow = sent.clone().into_iter().map(|byte| {
             std::thread::sleep(Duration::from_millis(50));
-        }
+            vec![byte]
+        });
+        std::iter::once(head.into_bytes()).chain(slow)
     });
     // The gaps are shorter than the stall bound and the whole body is longer than it.
-    assert_eq!(download(&url, Duration::from_millis(500)).unwrap(), body);
+    let got = download(&format!("{root}/frp.tar.gz"), Duration::from_millis(500)).unwrap();
+    assert_eq!(got, body);
 }
 
 #[test]
