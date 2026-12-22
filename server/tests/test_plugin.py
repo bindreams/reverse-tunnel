@@ -10,6 +10,7 @@ import pytest
 from ctl.joincode import token_hash
 from ctl.plugin import make_server
 from ctl.registry import write_hosts
+from unix_only import needs_atomic_write
 
 SERVER = Path(__file__).parent.parent
 T = "t.test"
@@ -46,11 +47,13 @@ def plugin(tmp_path):
     server.server_close()
 
 
+@needs_atomic_write
 def test_login_accepts_registered_token(plugin, capsys):
     assert plugin[1](*captured("login")) == ACCEPT
     assert "login host='alice'\n" in capsys.readouterr().err
 
 
+@needs_atomic_write
 def test_login_rejects_unknown_host(plugin, capsys):
     query, body = captured("login")
     body["content"]["user"] = "mal\nlory"
@@ -58,12 +61,14 @@ def test_login_rejects_unknown_host(plugin, capsys):
     assert "reject host='mal\\nlory' reason='host not registered'\n" in capsys.readouterr().err
 
 
+@needs_atomic_write
 def test_login_rejects_wrong_token(plugin):
     query, body = captured("login")
     body["content"]["metas"]["token"] = "guess"
     assert plugin[1](query, body) == reject("token mismatch")
 
 
+@needs_atomic_write
 def test_new_proxy_rejects_removed_host(plugin):
     state, ask = plugin
     request = captured("newproxy-http")
@@ -72,10 +77,12 @@ def test_new_proxy_rejects_removed_host(plugin):
     assert ask(*request) == reject("host not registered")
 
 
+@needs_atomic_write
 def test_new_proxy_rejects_tcp(plugin):
     assert plugin[1](*captured("newproxy-tcp")) == reject("proxy type must be http")
 
 
+@needs_atomic_write
 def test_new_proxy_rejects_foreign_name(plugin):
     ask = plugin[1]
     assert ask(*captured("newproxy-http-two-domains")) == ACCEPT
@@ -84,10 +91,12 @@ def test_new_proxy_rejects_foreign_name(plugin):
     assert ask(query, body) == reject("name not allowed: bob.t.test")
 
 
+@needs_atomic_write
 def test_new_proxy_rejects_subdomain(plugin):
     assert plugin[1](*captured("newproxy-http-subdomain")) == reject("subdomain not allowed")
 
 
+@needs_atomic_write
 def test_malformed_body_rejected(plugin):
     query, body = captured("login")
     no_metas = {**body, "content": {"user": "alice"}}
@@ -96,6 +105,7 @@ def test_malformed_body_rejected(plugin):
         assert plugin[1](query, bad) == reject("malformed request")
 
 
+@needs_atomic_write
 @pytest.mark.parametrize(
     "body, headers",
     [(b"", {"Content-Length": str(2**20 + 1)}), (b"[" * 100_000, {})],
@@ -105,18 +115,21 @@ def test_unparseable_request_is_malformed(plugin, body, headers):
     assert plugin[1](captured("login")[0], body, headers=headers) == reject("malformed request")
 
 
+@needs_atomic_write
 def test_unknown_op_rejected(plugin):
     assert plugin[1]("op=Ping&version=0.1.0", {"version": "0.1.0", "op": "Ping", "content": {}}) == reject(
         "unsupported op"
     )
 
 
+@needs_atomic_write
 def test_other_path_is_404(plugin):
     with pytest.raises(urllib.error.HTTPError) as e:
         plugin[1](*captured("login"), path="/other")
     assert e.value.code == 404
 
 
+@needs_atomic_write
 def test_bad_registry_rejects_with_reason(plugin, capsys):
     state, ask = plugin
     request = captured("login")
@@ -127,6 +140,7 @@ def test_bad_registry_rejects_with_reason(plugin, capsys):
     assert ask(*request) == reject("registry unreadable")
 
 
+@needs_atomic_write
 def test_registry_reread_each_request(plugin):
     state, ask = plugin
     query, body = captured("login")
