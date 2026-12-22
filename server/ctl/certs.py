@@ -76,8 +76,8 @@ def ensure(domain: str, tls: Path, *, hosts_registered: bool) -> None:
     """Leave `tls/frps.crt` and `frps.key` a matching pair for `domain`; raise CertError where that needs the operator.
 
     Once `tls/trust.pem` exists or a host is registered, hosts may trust the certificate, so it is never replaced: a
-    missing or mismatched pair is an error. Before that such a pair is regenerated, key first. The pair's certificate must be
-    for `domain`.
+    missing or mismatched pair is an error. Before that such a pair is regenerated, key first. The pair's certificate
+    must be for `domain`.
     """
     crt = tls / "frps.crt"
     key = tls / "frps.key"
