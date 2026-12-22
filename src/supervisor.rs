@@ -31,6 +31,7 @@ use crate::download::Tools;
 use crate::frpc::{render, ws_routes};
 use crate::logfile::{LogFile, ROTATE_AT};
 use crate::paths::{FRPC_CONFIG, LOG_SUPERVISOR, Paths};
+use crate::report::report;
 
 /// Any valid port: `frpc verify` reads the port but does not connect to it.
 const CHECK_PORT: u16 = 1;
@@ -84,7 +85,7 @@ pub fn run_with(paths: &Paths, tools: &Tools, check_only: bool, listen: SocketAd
     let log = LogFile::open(paths.log_dir.join(LOG_SUPERVISOR), ROTATE_AT)?;
     let frpc_log = LogFile::open(paths.frpc_log(), ROTATE_AT)?;
     let Err(err) = runtime.block_on(supervise(&setup, listen, &log, frpc_log));
-    log.line(format_args!("{err:#}"));
+    log.line(report(&err));
     Err(err)
 }
 
@@ -162,7 +163,7 @@ async fn supervise(setup: &Setup<'_>, listen: SocketAddr, log: &LogFile, frpc_lo
         anyhow::Ok(())
     };
     if let Err(err) = stopped.await {
-        log.line(format_args!("stopping frpc: {err:#}"));
+        log.line(format_args!("stopping frpc: {}", report(&err)));
     }
     Err(failure)
 }
@@ -218,7 +219,7 @@ async fn listen_loop(listener: TcpListener, routes: Arc<BTreeMap<String, u16>>, 
         let (routes, log) = (routes.clone(), log.clone());
         open.spawn(async move {
             if let Err(err) = forward(stream, &routes).await {
-                log.line(format_args!("WebSocket connection from {peer}: {err:#}"));
+                log.line(format_args!("WebSocket connection from {peer}: {}", report(&err)));
             }
         });
     }
