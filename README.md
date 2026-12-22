@@ -88,9 +88,13 @@ to run `reverse-tunnel` (on the desktop, sign out and in; an SSH session sees it
 every installer does, by reading it and writing it back: another program that edits it at the same moment can lose one of
 the two edits, and running that program's installer again restores its entry. `install` and `uninstall` match an entry
 only if it equals the folder's full path exactly: one written another way (other case, a trailing backslash,
-`%ProgramFiles%`) is not ours, so `install` adds ours beside it and `uninstall` leaves it. `install` refuses a Program
-Files folder whose path contains `%`, which Windows reads as a variable in the commands that finish `uninstall` and in
-the system `PATH`. `install` and `restart` reset the ACLs of what `run` reads (the binaries, `config.yaml`,
+`%ProgramFiles%`) is not ours, so `install` adds ours beside it and `uninstall` leaves it. Every `reverse-tunnel`
+command except `--help` and `--version` fails if the path of the Program Files folder contains `%` or `;`: Windows
+reads `%` as a variable in the commands that finish `uninstall` and in the system `PATH`, and `;` separates the entries
+of the system `PATH`. v0.1.5 and earlier installed under a path with `;`, and each `install` and `upgrade` added
+another copy of the entry to the system `PATH`: remove such an installation with v0.1.5 from the [releases
+page](https://github.com/bindreams/reverse-tunnel/releases), then delete the pieces of every copy by hand.
+`install` and `restart` reset the ACLs of what `run` reads (the binaries, `config.yaml`,
 `bridge.pem`, the two token files), the other files in the install folder, and the four folders (install, data,
 `secrets`, `logs`) to the ones `install` gives, so a hand edit of them does not outlast either. A deny ACE or a protected
 DACL you put by hand on a file inside `logs\` is not reset, and the service then fails to open it: delete the file and
@@ -306,8 +310,8 @@ asks Windows to delete them at the next boot, in case the machine restarts first
 until deleted by hand. The task deletes itself from Task Scheduler, but its `cmd.exe`, running as SYSTEM, stays until
 those files have exited and been deleted, then ends. If the machine restarts before `uninstall` returns,
 `%ProgramFiles%\reverse-tunnel-uninstall` and the task `reverse-tunnel-uninstall` may remain; running `uninstall`
-again, with any `reverse-tunnel` binary (the installed one may already be gone), removes them. A
-failed removal's message says why and names the command to finish it; its log is
+again, with any `reverse-tunnel` binary (the installed one may already be gone; if the path of the Program Files folder
+contains `;`, v0.1.5), removes them. A failed removal's message says why and names the command to finish it; its log is
 `%ProgramFiles%\reverse-tunnel-uninstall\uninstall.log`. A process that keeps one of the files `install` or `uninstall`
 deletes open without letting others delete it (an antivirus scan, a program that watches files, a shell whose working
 directory is in the install folder) makes them wait until it closes the file: they print one line that names the file,
