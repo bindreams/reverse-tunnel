@@ -90,7 +90,10 @@ def ensure(domain: str, tls: Path, *, hosts_registered: bool) -> None:
     if problem and trust.exists():
         raise CertError(f"{problem}; {ROTATION}")
     if problem and hosts_registered:  # without trust.pem, as when all of tls/ is gone
-        raise CertError(f"{problem}; registered hosts trust the lost certificate: restore {tls}/ from a backup")
+        raise CertError(
+            f"{problem}; registered hosts trust the lost certificate: restore {tls}/ from a backup, or, without one, "
+            "revoke every host, run `ctl init`, then join and add each host again"
+        )
     if names is not None and names != [domain]:
         raise CertError(f"{crt} is not for {domain}; {ROTATION}")
     if problem:
