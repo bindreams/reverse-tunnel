@@ -89,11 +89,11 @@ every installer does, by reading it and writing it back: another program that ed
 the two edits, and running that program's installer again restores its entry. `install` and `uninstall` match an entry
 only if it equals the folder's full path exactly: one written another way (other case, a trailing backslash,
 `%ProgramFiles%`) is not ours, so `install` adds ours beside it and `uninstall` leaves it. Every `reverse-tunnel`
-command except `--help` and `--version` fails if the path of the Program Files folder contains `%` or `;`: Windows reads
-`%` as a variable in the commands that finish `uninstall` and in the system `PATH`, and `;` separates the entries of the
-system `PATH`. v0.1.5 and earlier installed under a path with `;`, and each `install` and `upgrade` added another copy of
-the entry to the system `PATH`: remove such an installation with v0.1.5 from the
-[releases page](https://github.com/bindreams/reverse-tunnel/releases), then delete the pieces of every copy by hand.
+command except `--help` and `--version` fails if the path of the Program Files folder contains `%` or `;`: Windows
+reads `%` as a variable in the commands that finish `uninstall` and in the system `PATH`, and `;` separates the entries
+of the system `PATH`. v0.1.5 and earlier installed under a path with `;`, and each `install` and `upgrade` added
+another copy of the entry to the system `PATH`: remove such an installation with v0.1.5 from the [releases
+page](https://github.com/bindreams/reverse-tunnel/releases), then delete the pieces of every copy by hand.
 `install` and `restart` reset the ACLs of what `run` reads (the binaries, `config.yaml`,
 `bridge.pem`, the two token files), the other files in the install folder, and the four folders (install, data,
 `secrets`, `logs`) to the ones `install` gives, so a hand edit of them does not outlast either. A deny ACE or a protected
