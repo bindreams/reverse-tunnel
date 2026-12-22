@@ -2,6 +2,7 @@ import base64
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -175,6 +176,10 @@ def test_a_syntax_error_in_the_registry_stops_ctl_before_any_change(inited, caps
     assert Path("state/hosts.yaml").read_text() == broken
     assert GENERATED.read_text() == generated
     assert inited == []
+    shutil.rmtree("tls")  # hosts it cannot read may still trust the certificate: `init` makes no new one
+    assert cli.main(["init"]) == 1
+    assert "state/hosts.yaml: line 2" in capsys.readouterr().err
+    assert not Path("tls").exists()
 
 
 @pytest.mark.parametrize("host, digest", [("Bad_Name", H), ("web", "sha256:abc")])
@@ -358,6 +363,42 @@ def test_init_recovers_before_any_host_trusts(inited):
     cert = x509.load_pem_x509_certificate(Path("tls/frps.crt").read_bytes())
     assert load_pem_private_key(Path("tls/frps.key").read_bytes(), None).public_key() == cert.public_key()
     assert Path("tls/trust.pem").read_bytes() == Path("tls/frps.crt").read_bytes()
+
+
+LOSSES = {
+    "tls/ gone": lambda: shutil.rmtree("tls"),
+    "key and trust.pem missing": lambda: [Path("tls", name).unlink() for name in ("frps.key", "trust.pem")],
+    "key not the certificate's, no trust.pem": lambda: [
+        Path("tls/frps.key").write_text(certs.make_cert(T)[1]),
+        Path("tls/trust.pem").unlink(),
+    ],
+}
+
+
+def everything():
+    """Each path in the bridge folder, with its contents if it is a file."""
+    return {path: path.is_file() and path.read_bytes() for path in Path().rglob("*")}
+
+
+@pytest.mark.parametrize("lose", LOSSES.values(), ids=LOSSES)
+def test_init_never_replaces_a_lost_certificate_that_registered_hosts_trust(inited, capsys, lose):
+    assert cli.main(["add", "web", H]) == 0
+    inited.clear()
+    lose()
+    before = everything()
+    capsys.readouterr()
+    assert cli.main(["init"]) == 1
+    assert "registered hosts trust the lost certificate: restore tls/ from a backup" in capsys.readouterr().err
+    assert everything() == before
+    assert inited == []
+
+
+def test_init_restores_a_missing_trust_pem_beside_a_valid_pair(inited):
+    assert cli.main(["add", "web", H]) == 0
+    trust = Path("tls/trust.pem")
+    trust.unlink()
+    assert cli.main(["init"]) == 0
+    assert trust.read_bytes() == Path("tls/frps.crt").read_bytes()
 
 
 @pytest.mark.parametrize("name", ["frps.crt", "frps.key", "trust.pem"])
