@@ -1,5 +1,5 @@
 // They panic on a closed stream; `reverse_tunnel::output` prints.
-#![deny(clippy::print_stdout, clippy::print_stderr)]
+#![deny(clippy::print_stdout, clippy::print_stderr, clippy::dbg_macro)]
 
 use std::env;
 use std::io;
