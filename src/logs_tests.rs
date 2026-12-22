@@ -144,10 +144,7 @@ impl Write for AppendsAfterTheStart {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
         let mut file = fs::OpenOptions::new().append(true).open(&self.log)?;
-        file.write_all(
-            b"appended
-",
-        )
+        file.write_all(b"appended\n")
     }
 }
 
@@ -167,9 +164,7 @@ fn following_goes_on_from_the_end_of_what_was_shown() {
 
     show(&log, None, true, &mut out).unwrap();
 
-    let expected: String = (3..=12).map(|n| format!("line {n}\n")).collect::<String>()
-        + "appended
-";
+    let expected: String = (3..=12).map(|n| format!("line {n}\n")).collect::<String>() + "appended\n";
     assert_eq!(String::from_utf8(out.shown).unwrap(), expected);
 }
 
@@ -203,30 +198,18 @@ fn follower_of(path: &Path) -> Follower<'_> {
 fn a_follower_prints_each_appended_line_once() {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("frpc.log");
-    fs::write(
-        &log, "old
-",
-    )
-    .unwrap();
+    fs::write(&log, "old\n").unwrap();
     let mut follower = follower_of(&log);
     let mut out = Vec::new();
 
     follower.poll(&mut out).unwrap();
     assert!(out.is_empty(), "printed what was already shown: {out:?}");
     let mut file = fs::OpenOptions::new().append(true).open(&log).unwrap();
-    file.write_all(
-        b"new
-",
-    )
-    .unwrap();
+    file.write_all(b"new\n").unwrap();
     follower.poll(&mut out).unwrap();
     follower.poll(&mut out).unwrap();
 
-    assert_eq!(
-        out,
-        b"new
-"
-    );
+    assert_eq!(out, b"new\n");
 }
 
 /// A follower that began before the log existed prints all of it once it is there.
@@ -239,22 +222,11 @@ fn a_follower_without_a_log_prints_it_from_the_start() {
 
     follower.poll(&mut out).unwrap();
     assert!(out.is_empty());
-    fs::write(
-        &log,
-        "first
-second
-",
-    )
-    .unwrap();
+    fs::write(&log, "first\nsecond\n").unwrap();
     follower.poll(&mut out).unwrap();
     follower.poll(&mut out).unwrap();
 
-    assert_eq!(
-        out,
-        b"first
-second
-"
-    );
+    assert_eq!(out, b"first\nsecond\n");
 }
 
 /// Two rotations between polls: the rest of the held file, then the current one; the file between, now `<log>.1`, is
@@ -308,25 +280,13 @@ fn a_follower_goes_on_in_the_file_a_rotation_starts() {
     let mut follower = follower_of(&log_path);
     let mut out = Vec::new();
 
-    log.write(
-        b"first, before the rotation
-",
-    );
-    log.write(
-        b"second, after it
-",
-    );
+    log.write(b"first, before the rotation\n");
+    log.write(b"second, after it\n");
     follower.poll(&mut out).unwrap();
-    log.write(
-        b"third, appended
-",
-    );
+    log.write(b"third, appended\n");
     follower.poll(&mut out).unwrap();
 
-    let all = "first, before the rotation
-second, after it
-third, appended
-";
+    let all = "first, before the rotation\nsecond, after it\nthird, appended\n";
     assert_eq!(String::from_utf8(out).unwrap(), all);
 }
 
@@ -335,26 +295,14 @@ third, appended
 fn a_follower_waits_for_a_log_that_is_not_there() {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("frpc.log");
-    fs::write(
-        &log, "old
-",
-    )
-    .unwrap();
+    fs::write(&log, "old\n").unwrap();
     let mut follower = follower_of(&log);
     let mut out = Vec::new();
 
     fs::rename(&log, dir.path().join("frpc.log.1")).unwrap();
     follower.poll(&mut out).unwrap();
-    fs::write(
-        &log, "new
-",
-    )
-    .unwrap();
+    fs::write(&log, "new\n").unwrap();
     follower.poll(&mut out).unwrap();
 
-    assert_eq!(
-        out,
-        b"new
-"
-    );
+    assert_eq!(out, b"new\n");
 }
