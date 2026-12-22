@@ -71,8 +71,9 @@ impl Write for Closed {
     }
 }
 
-/// Serves HTTP on a loopback port, one connection at a time, and returns the root URL. Each request is answered with
-/// the pieces `respond` gives for its method and path, one write each, until the client leaves.
+/// Serves HTTP on a loopback port, one connection at a time, and returns the root URL. Each connection gets one request
+/// answered, with the pieces `respond` gives for its method and path (one write each, until the client leaves), and is
+/// closed.
 pub fn serve_http_on_loopback<R>(respond: impl Fn(&str, &str) -> R + Send + 'static) -> String
 where
     R: IntoIterator<Item = Vec<u8>>,
@@ -88,7 +89,7 @@ where
             while !lines.next().unwrap().unwrap().is_empty() {}
             let mut words = request.split(' ');
             let (method, path) = (words.next().unwrap(), words.next().unwrap());
-            // A failed write means the client has left: ureq leaves a redirect as soon as it has the `Location` line.
+            // ureq drops a redirect's connection once it has the `Location` line, so a write can fail.
             let _ = respond(method, path)
                 .into_iter()
                 .try_for_each(|piece| conn.write_all(&piece));
