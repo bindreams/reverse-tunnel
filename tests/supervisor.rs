@@ -336,7 +336,10 @@ async fn a_dropped_websocket_leaves_one_line_that_gives_its_cause_once() {
     received.await.unwrap();
     let (host, _) = live.stop().await;
     let log = host.log(LOG_SUPERVISOR);
-    let lines: Vec<&str> = log.lines().filter(|line| line.contains("WebSocket connection from")).collect();
+    let lines: Vec<&str> = log
+        .lines()
+        .filter(|line| line.contains("WebSocket connection from"))
+        .collect();
     assert_eq!(lines.len(), 1, "{log}");
     assert_eq!(lines[0].matches("without closing handshake").count(), 1, "{log}");
 }
