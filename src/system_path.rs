@@ -11,8 +11,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
 };
-use winreg::RegValue;
 use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE, REG_EXPAND_SZ, REG_SZ};
+use winreg::{RegKey, RegValue};
 
 const KEY: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
 const NAME: &str = "Path";
@@ -36,13 +36,22 @@ pub fn remove(dir: &Path) -> Result<()> {
     edit(dir, without_entry)
 }
 
-/// Replaces the `Path` by what `change` makes of it, if it makes anything, keeping the value's type, then tells the
-/// programs that run to read their environment again.
+/// Changes the machine's `Path` as `edit_in` does, then, if it changed, tells the programs that run to read their
+/// environment again.
 fn edit(dir: &Path, change: fn(&str, &str) -> Option<String>) -> Result<()> {
     let dir = dir.to_str().context("the directory is not Unicode")?;
-    let key = winreg::RegKey::predef(HKEY_LOCAL_MACHINE)
+    let key = RegKey::predef(HKEY_LOCAL_MACHINE)
         .open_subkey_with_flags(KEY, KEY_READ | KEY_WRITE)
         .with_context(|| format!("opening HKLM\\{KEY}"))?;
+    if edit_in(&key, dir, change)? {
+        broadcast();
+    }
+    Ok(())
+}
+
+/// Replaces the `Path` value in `key` by what `change` makes of it, if it makes anything, keeping the value's type.
+/// Returns whether it did.
+fn edit_in(key: &RegKey, dir: &str, change: fn(&str, &str) -> Option<String>) -> Result<bool> {
     let (current, vtype) = match key.get_raw_value(NAME) {
         Ok(value) => (decode_path(&value.bytes)?, value.vtype),
         Err(err) if err.kind() == ErrorKind::NotFound => (String::new(), REG_EXPAND_SZ),
@@ -52,7 +61,7 @@ fn edit(dir: &Path, change: fn(&str, &str) -> Option<String>) -> Result<()> {
         bail!("{} is not a string, so it was not changed", value());
     }
     let Some(changed) = change(&current, dir) else {
-        return Ok(());
+        return Ok(false);
     };
     key.set_raw_value(
         NAME,
@@ -62,8 +71,7 @@ fn edit(dir: &Path, change: fn(&str, &str) -> Option<String>) -> Result<()> {
         },
     )
     .with_context(|| format!("writing {}", value()))?;
-    broadcast();
-    Ok(())
+    Ok(true)
 }
 
 /// Tells every top-level window of this session's desktop that the environment changed, so that a new shell started

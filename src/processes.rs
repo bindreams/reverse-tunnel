@@ -45,8 +45,8 @@ pub fn wait_until_none_runs_as_the_service() -> Result<()> {
     wait_until_none_runs_as(&sid, ACCOUNT)
 }
 
-/// Waits, with no cap, until no process runs as `sid` (the account `name`, for the log lines), listing again each round.
-/// A process that cannot be opened or read fails the wait unless a new listing no longer has it under `sid`.
+/// Waits, with no cap, until no process runs as `sid` (the account `name`, for the log lines), listing again each
+/// round. A process that cannot be opened or read fails the wait unless a new listing no longer has it under `sid`.
 fn wait_until_none_runs_as(sid: &Sid, name: &str) -> Result<()> {
     loop {
         let running = running_as(sid).with_context(|| format!("listing the processes of {name}"))?;

@@ -116,8 +116,8 @@ struct Follower<'a> {
 }
 
 impl Follower<'_> {
-    /// Prints what has been appended since the last call; after a replacement, the rest of the old file, then the new one.
-    /// Lines that reached only a file it never held are not shown, as with `tail -F`.
+    /// Prints what has been appended since the last call; after a replacement, the rest of the old file, then the new
+    /// one. Lines that reached only a file it never held are not shown, as with `tail -F`.
     fn poll(&mut self, out: &mut impl Write) -> Result<()> {
         if self.file.is_none() {
             self.file = open(self.path)?;
@@ -158,7 +158,8 @@ fn identity(file: &File) -> Result<(u64, u128)> {
 
     use windows_sys::Win32::Storage::FileSystem::{FILE_ID_INFO, FileIdInfo, GetFileInformationByHandleEx};
 
-    // SAFETY: `info` is plain data that the call fills, of the size passed, and the handle is open as long as `file` is.
+    // SAFETY: `info` is plain data that the call fills, of the size passed, and the handle is open as long as `file`
+    // is.
     let info = unsafe {
         let mut info = std::mem::zeroed::<FILE_ID_INFO>();
         let size = std::mem::size_of::<FILE_ID_INFO>() as u32;
