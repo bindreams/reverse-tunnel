@@ -1,0 +1,23 @@
+serverAddr = "tunnel.example.test"
+serverPort = 7000
+user = "myhost"
+loginFailExit = false
+transport.protocol = "quic"
+transport.tls.trustedCaFile = {ca}
+auth.token = "{{ .Envs.RT_BRIDGE_TOKEN }}"
+metadatas.token = "{{ .Envs.RT_HOST_TOKEN }}"
+log.to = "console"
+log.level = "info"
+log.disablePrintColor = true
+
+[[proxies]]
+name = "jellyfin"
+type = "http"
+localPort = 8096
+customDomains = ["jellyfin.myhost.tunnel.example.test"]
+
+[[proxies]]
+name = "ssh"
+type = "http"
+localPort = 41234
+customDomains = ["ssh.myhost.tunnel.example.test", "myhost.tunnel.example.test"]
