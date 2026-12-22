@@ -53,13 +53,13 @@ fn edit(dir: &Path, change: fn(&str, &str) -> Option<String>) -> Result<()> {
 /// Returns whether it did.
 fn edit_in(key: &RegKey, dir: &str, change: fn(&str, &str) -> Option<String>) -> Result<bool> {
     let (current, vtype) = match key.get_raw_value(NAME) {
+        Ok(value) if !matches!(value.vtype, REG_SZ | REG_EXPAND_SZ) => {
+            bail!("{} is not a string, so it was not changed", self::value())
+        }
         Ok(value) => (decode_path(&value.bytes)?, value.vtype),
         Err(err) if err.kind() == ErrorKind::NotFound => (String::new(), REG_EXPAND_SZ),
         Err(err) => return Err(err).with_context(|| format!("reading {}", value())),
     };
-    if !matches!(vtype, REG_SZ | REG_EXPAND_SZ) {
-        bail!("{} is not a string, so it was not changed", value());
-    }
     let Some(changed) = change(&current, dir) else {
         return Ok(false);
     };
