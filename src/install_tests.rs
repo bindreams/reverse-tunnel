@@ -229,7 +229,25 @@ fn uninstall_prints_revoke_line() {
 /// `hand_off` with a binary that is not there. macOS only: elsewhere the start asks the system's service manager.
 #[cfg(target_os = "macos")]
 fn a_removal_that_cannot_start(machine: &Machine) -> anyhow::Error {
-    hand_off(&machine.paths, &machine.dir.path().join("no-such-binary")).unwrap_err()
+    let exe = machine.dir.path().join("no-such-binary");
+    hand_off(&machine.paths, &exe, &mut Vec::new()).unwrap_err()
+}
+
+/// `hand_off` with a binary that runs `removal`, a line of sh, whatever it is asked to do.
+#[cfg(target_os = "macos")]
+fn hand_off_to(machine: &Machine, removal: &str, err: &mut impl Write) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let exe = machine.dir.path().join("removal");
+    fs::write(&exe, format!("#!/bin/sh\n{removal}\n")).unwrap();
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+    hand_off(&machine.paths, &exe, err)
+}
+
+/// Next to `logs/`, which is the service account's and which the removal deletes.
+#[cfg(target_os = "macos")]
+fn removal_log_of(machine: &Machine) -> PathBuf {
+    machine.dir.path().join("reverse-tunnel-uninstall.log")
 }
 
 #[cfg(target_os = "macos")]
@@ -270,6 +288,90 @@ fn a_config_dir_that_no_install_made_is_refused_before_the_removal_starts() {
     let err = a_removal_that_cannot_start(&machine);
 
     assert!(err.to_string().ends_with("is not a directory"), "{err}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_warnings_of_a_removal_that_succeeded_are_printed_and_their_log_is_deleted() {
+    let machine = Machine::new();
+    let mut said = Vec::new();
+
+    hand_off_to(&machine, "echo 'a warning'; echo 'another' >&2", &mut said).unwrap();
+
+    assert_eq!(String::from_utf8(said).unwrap(), "a warning\nanother\n");
+    assert!(!removal_log_of(&machine).exists());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn warnings_that_could_not_be_printed_stay_in_the_log() {
+    let machine = Machine::new();
+
+    hand_off_to(&machine, "echo 'a warning'", &mut Closed).unwrap();
+
+    assert_eq!(fs::read_to_string(removal_log_of(&machine)).unwrap(), "a warning\n");
+}
+
+/// The first is every removal without warnings: it deletes its empty log itself.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_log_that_is_gone_is_not_an_error_and_one_that_cannot_be_read_is_reported() {
+    let machine = Machine::new();
+    let log = removal_log_of(&machine).display().to_string();
+    for (removal, want) in [
+        (format!("rm '{log}'"), String::new()),
+        (format!("rm '{log}'; mkdir '{log}'"), format!("reading {log}")),
+    ] {
+        let mut said = Vec::new();
+
+        hand_off_to(&machine, &removal, &mut said).unwrap();
+
+        let said = String::from_utf8(said).unwrap();
+        assert!(
+            said.starts_with(&want) && said.is_empty() == want.is_empty(),
+            "{removal}: {said}"
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_failed_removal_leaves_its_log_where_the_error_says() {
+    let machine = Machine::new();
+
+    let err = hand_off_to(&machine, "echo 'the reason'; exit 1", &mut Vec::new()).unwrap_err();
+
+    let log = removal_log_of(&machine);
+    assert!(err.to_string().contains(&log.display().to_string()), "{err}");
+    assert_eq!(fs::read_to_string(log).unwrap(), "the reason\n");
+}
+
+/// The session may have been cut, so that nobody waits to print the warnings.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_removal_deletes_its_own_log_only_if_that_is_empty() {
+    let machine = Machine::new();
+    for (text, kept) in [("", false), ("a warning\n", true)] {
+        fs::write(removal_log_of(&machine), text).unwrap();
+
+        delete_log_if_empty(&machine.paths);
+
+        assert_eq!(removal_log_of(&machine).exists(), kept, "{text:?}");
+    }
+}
+
+#[test]
+fn install_is_refused_after_a_removal_that_could_not_delete_the_logs() {
+    let mut machine = Machine::new();
+    fs::write(uninstalling_file(&machine.paths), "").unwrap();
+    let file = machine.dir.path().join("file");
+    fs::write(&file, "").unwrap();
+    // Under a regular file, so the removal fails here even for root.
+    machine.paths.log_dir = file.join("logs");
+
+    remove_logs_and_config(&machine.paths).unwrap_err();
+
+    refuse_while_uninstalling(&machine.paths).unwrap_err();
 }
 
 #[test]

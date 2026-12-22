@@ -298,7 +298,7 @@ fn a_failed_removal_keeps_the_marker_whatever_the_case_of_its_name() {
     let after = listed.iter().skip_while(|path| **path != marker).nth(1);
     let _running = running(after.expect("the file system lists the marker last, so nothing follows it"));
 
-    remove_files(&paths).unwrap_err();
+    remove_logs_and_config(&paths).unwrap_err();
 
     assert!(marker.exists());
 }
@@ -383,7 +383,8 @@ fn only_the_bin_dir_has_a_running_image_renamed() {
         running(&paths.config_dir.join("b.exe")),
     ];
 
-    let err = format!("{:#}", remove_files(&paths).unwrap_err());
+    remove_bin_dir(&paths).unwrap();
+    let err = format!("{:#}", remove_logs_and_config(&paths).unwrap_err());
 
     // Anything running from the config dir is the operator's, and fails the removal.
     assert!(err.contains("b.exe"), "{err}");

@@ -694,6 +694,12 @@ fn uninstall_survives(mut session: Command, begin: impl FnOnce(&mut Child), end:
         Err(err) if matches!(err.cause(), goetia::Error::NotInstalled { .. })
     );
     assert!(removed, "the removal died with the session");
+    // Nobody is left to print the log, and this removal has no warnings.
+    #[cfg(target_os = "macos")]
+    assert!(
+        !install::removal_log_file(&Paths::system().unwrap()).exists(),
+        "the removal's empty log is left"
+    );
     // The removal deletes its own task and directory, last.
     #[cfg(windows)]
     {
@@ -861,19 +867,11 @@ fn uninstall_leaves_nothing() {
     let before = snapshot(&machine);
     machine.install(&join_code("tunnel.example.test"));
     machine.wait_for_frpc();
-    // macOS (Linux opens no file, and Windows keeps the log outside logs/): what the service account, which owns
-    // logs/, can plant for root to follow.
-    #[cfg(target_os = "macos")]
-    let victim = env::temp_dir().join("rt-uninstall-log-victim");
-    #[cfg(target_os = "macos")]
-    std::os::unix::fs::symlink(&victim, machine.paths.log_dir.join("uninstall.log")).unwrap();
 
     let mut uninstall = Command::new(BIN);
     uninstall.arg("uninstall");
     machine.run_ok(uninstall);
 
-    #[cfg(target_os = "macos")]
-    assert!(!victim.exists(), "uninstall wrote through a link in logs/");
     let after = snapshot(&machine);
     assert_eq!(
         after.difference(&before).collect::<Vec<_>>(),
@@ -933,10 +931,11 @@ impl Drop for Unremovable<'_> {
 #[ignore = "installs a real service; CI's platform job runs it"]
 fn a_failed_removal_logs_where_uninstall_says() {
     let machine = Machine::begin();
+    #[cfg(unix)]
+    let before = snapshot(&machine);
     machine.install(&join_code("tunnel.example.test"));
-    // The removal starts, then cannot remove this file, and its failure names it: the name is this run's, so no line
-    // of an earlier removal can stand in for it.
-    let stuck = machine.paths.config_dir.join(format!("stuck-{}", std::process::id()));
+    // The removal cannot remove this file, and reaches it when the service, the account and the binary are gone.
+    let stuck = machine.paths.log_dir.join("stuck");
     fs::write(&stuck, "").unwrap();
     let stuck = Unremovable::new(&stuck);
 
@@ -991,11 +990,32 @@ fn a_failed_removal_logs_where_uninstall_says() {
     };
     #[cfg(not(target_os = "linux"))]
     let logged = fs::read_to_string(install::removal_log_file(&machine.paths)).unwrap();
-    let removing = format!("removing {}", stuck.0.display());
+    let removing = format!("removing {}", stuck.0.parent().unwrap().display());
     assert!(logged.contains(&removing), "the log has no `{removing}`: {logged}");
+    #[cfg(unix)]
+    {
+        drop(stuck);
+        // A link that is not the installed one: the removal leaves it, with a warning, and `uninstall` prints that.
+        let link = machine.paths.link.as_ref().unwrap();
+        std::os::unix::fs::symlink("/nowhere", link).unwrap();
+        let rerun = Command::new(BIN).arg("uninstall").output().unwrap();
+        fs::remove_file(link).unwrap();
+        let stderr = String::from_utf8_lossy(&rerun.stderr);
+        assert!(rerun.status.success(), "{stderr}");
+        // Elsewhere the warnings are in the journal.
+        #[cfg(target_os = "macos")]
+        assert!(stderr.contains(&format!("Leaving {}", link.display())), "{stderr}");
+        assert_eq!(snapshot(&machine), before, "the rerun did not finish the removal");
+    }
     // A removal that failed leaves its task, its directory and its log for the rerun.
     #[cfg(windows)]
     {
+        // Taken off before the logs, so that a failure to do so leaves the marker.
+        assert_eq!(
+            windows::path_entries_equal_to(&machine.paths.bin_dir),
+            0,
+            "the `Path` entry"
+        );
         assert_eq!(
             schtasks::state(schtasks::REMOVAL).unwrap(),
             TaskState::Ended(1),
@@ -1054,13 +1074,18 @@ fn leftover_of_the_binary(machine: &Machine) -> PathBuf {
 fn the_copy_a_failed_removal_leaves_can_run_uninstall() {
     let machine = Machine::begin();
     machine.install(&join_code("tunnel.example.test"));
-    let stuck = machine.paths.config_dir.join(format!("stuck-{}", std::process::id()));
+    // In the first directory that the removal deletes.
+    let stuck = machine.paths.secrets_dir.join("stuck");
     fs::write(&stuck, "").unwrap();
     let held = Unremovable::new(&stuck);
     let mut uninstall = Command::new(service::exe(&machine.paths));
     uninstall.arg("uninstall").current_dir(env::temp_dir());
     let failed = uninstall.output().unwrap();
     assert!(!failed.status.success(), "the removal should fail");
+    assert!(
+        machine.paths.config_dir.join("uninstalling").exists(),
+        "the removal deletes before it writes the marker"
+    );
     let copy = machine
         .paths
         .bin_dir
