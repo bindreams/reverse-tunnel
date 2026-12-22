@@ -4,15 +4,56 @@
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
+use crate::paths::Paths;
+
 pub const TAIL: usize = 10;
 
 const POLL: Duration = Duration::from_millis(250);
+
+/// A log that `status` and `logs` show.
+#[derive(Clone, Copy)]
+pub enum Log {
+    Frpc,
+    Supervisor,
+}
+
+impl Log {
+    pub fn path(self, paths: &Paths) -> PathBuf {
+        match self {
+            Log::Frpc => paths.frpc_log(),
+            Log::Supervisor => paths.supervisor_log(),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Log::Frpc => "frpc log",
+            Log::Supervisor => "supervisor log",
+        }
+    }
+
+    /// The subcommand that shows the whole log.
+    pub fn command(self) -> &'static str {
+        match self {
+            Log::Frpc => "logs",
+            Log::Supervisor => "logs --supervisor",
+        }
+    }
+
+    /// How many of its last lines `status` shows.
+    pub fn status_lines(self) -> usize {
+        match self {
+            Log::Frpc => TAIL,
+            Log::Supervisor => 3,
+        }
+    }
+}
 
 /// The log at `path` opened; `None` if there is no log yet.
 pub fn open(path: &Path) -> Result<Option<File>> {

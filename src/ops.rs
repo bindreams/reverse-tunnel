@@ -20,7 +20,7 @@ use crate::command;
 use crate::config::Config;
 use crate::files::{Perm, open_file, remove_entry};
 use crate::install::refuse_while_uninstalling;
-use crate::logs;
+use crate::logs::{self, Log};
 use crate::output::{println_best_effort, writeln_best_effort};
 use crate::paths::Paths;
 use crate::service;
@@ -238,9 +238,6 @@ pub fn restart(manager: &dyn ServiceManager, id: &Id) -> Result<RestartOutcome> 
     }
 }
 
-/// How much of supervisor.log `status` shows.
-const SUPERVISOR_TAIL: usize = 3;
-
 /// Never prints a token, only the hash of the host's (see `recorded_hash`): the logs it ends with hold none. Settings
 /// that cannot be read fail it after the logs, which may say why the service does not run.
 pub fn status(manager: &dyn ServiceManager, paths: &Paths, out: &mut impl Write) -> Result<()> {
@@ -267,22 +264,15 @@ pub fn status(manager: &dyn ServiceManager, paths: &Paths, out: &mut impl Write)
     )?;
 
     let settings = write_settings(paths, out);
-    let last_run = if state.state == State::Running {
-        ""
-    } else {
-        ", from frpc's last run"
+    let when = match state.state {
+        State::Running => "",
+        State::Stopped | State::Failed => ", from frpc's last run",
+        State::Unknown => ", which may be from frpc's last run",
     };
-    write_log_tail(&paths.frpc_log(), "frpc log", logs::TAIL, last_run, "logs", out)?;
-    let supervisor = paths.supervisor_log();
-    write_log_tail(
-        &supervisor,
-        "supervisor log",
-        SUPERVISOR_TAIL,
-        "",
-        "logs --supervisor",
-        out,
-    )?;
-    settings
+    let logs =
+        write_log_tail(Log::Frpc, paths, when, out).and_then(|()| write_log_tail(Log::Supervisor, paths, "", out));
+    // The settings' error first: a closed stdout must not hide it.
+    settings.and(logs)
 }
 
 /// The host's name and token hash, the bridge and its certificates.
@@ -314,11 +304,11 @@ fn recorded_hash(paths: &Paths) -> Result<Option<String>> {
     }
 }
 
-/// The last `lines` lines of `log`, as they are, under a header that calls it `name`, qualifies the lines with `when`
-/// and names the `command` that shows the whole log. A log that is not there, or not readable, is said so: `status`
-/// still has the rest to show.
-fn write_log_tail(log: &Path, name: &str, lines: usize, when: &str, command: &str, out: &mut impl Write) -> Result<()> {
-    match read_tail(log, lines) {
+/// The end of `log`, as it is, under a header that qualifies the lines with `when`. A log that is not there, or not
+/// readable, is said so: `status` still has the rest to show.
+fn write_log_tail(log: Log, paths: &Paths, when: &str, out: &mut impl Write) -> Result<()> {
+    let (name, lines, command) = (log.name(), log.status_lines(), log.command());
+    match read_tail(&log.path(paths), lines) {
         Ok(Some(tail)) => {
             writeln!(
                 out,

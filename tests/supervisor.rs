@@ -84,6 +84,21 @@ fn check_fails_when_frpc_rejects_the_config() {
     let host = Host::new("exit 1", SSH);
     let err = format!("{:#}", host.run(true).unwrap_err());
     assert!(err.contains("frpc verify rejected the configuration"), "{err}");
+
+    fs::remove_file(host.paths.host_token()).unwrap();
+    host.run(true).unwrap_err();
+    // `status` shows supervisor.log as the service's own: a check's failure is not in it.
+    assert_eq!(names(&host.paths.log_dir), Vec::<String>::new());
+}
+
+/// `status` shows the last lines of supervisor.log, so an error that quotes a line break stays on its stamped line.
+#[test]
+fn a_logged_error_is_one_line() {
+    let host = Host::new("record 0 {record}", "\"x\\ny\": 1\n");
+    host.run(false).unwrap_err();
+    let log = host.log(LOG_SUPERVISOR);
+    assert_eq!(log.lines().count(), 1, "{log}");
+    assert!(stamped(&log).contains("unknown field `x\\ny`"), "{log}");
 }
 
 #[test]

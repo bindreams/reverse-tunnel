@@ -446,6 +446,9 @@ def test_status_and_list_show_the_host_connected(stack, registered, other):
     """Observability end to end: `logs`, `status`'s log tails, and `ctl list`."""
     login = "login to server success"
     wait_until(lambda: login in run(INSTALLED, "logs").stdout[stack.started_at :])
+    # A line of its own: nothing may have failed yet, and an empty tail is in any output.
+    marker = "marker from the test\n"
+    run("sudo", "tee", "-a", "/var/log/reverse-tunnel/supervisor.log", input=marker)
     status = run(INSTALLED, "status").stdout
     assert status.startswith("reverse-tunnel v"), status
     header, found, rest = status.partition("`reverse-tunnel logs` shows it all):\n")
@@ -456,9 +459,7 @@ def test_status_and_list_show_the_host_connected(stack, registered, other):
     # What `status` printed of each log is a run of its lines, and the logs only grow.
     assert tail in run(INSTALLED, "logs").stdout, status
     shown = run(INSTALLED, "logs", "--supervisor").stdout
-    assert supervisor_tail in shown, status
-    # `supervisor.log` may hold nothing, which frpc's log would pass for above: compare with the file.
-    assert Path("/var/log/reverse-tunnel/supervisor.log").read_text().startswith(shown), shown
+    assert marker in supervisor_tail and supervisor_tail in shown, status
     online = rf"^presence {HOST} online since \d{{4}}-\d\d-\d\d \d\d:\d\d:\d\d UTC$"
     listing = wait_until(lambda: re.search(online, text := stack.ctl("list"), re.M) and text)
     # OTHER is registered, and no frpc runs for it.

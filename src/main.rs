@@ -7,7 +7,7 @@ use clap::{Parser, Subcommand};
 use reverse_tunnel::dialog::Dialog;
 use reverse_tunnel::download::tools;
 use reverse_tunnel::install::{self, InstallOpts};
-use reverse_tunnel::logs;
+use reverse_tunnel::logs::{self, Log};
 use reverse_tunnel::ops;
 use reverse_tunnel::paths::Paths;
 use reverse_tunnel::report::report;
@@ -151,12 +151,8 @@ fn run() -> Result<ExitCode> {
             lines,
             follow,
         } => {
-            let log = if supervisor {
-                paths.supervisor_log()
-            } else {
-                paths.frpc_log()
-            };
-            logs::show(&log, lines, follow, &mut io::stdout().lock())?;
+            let log = if supervisor { Log::Supervisor } else { Log::Frpc };
+            logs::show(&log.path(&paths), lines, follow, &mut io::stdout().lock())?;
             Ok(ExitCode::SUCCESS)
         }
     }

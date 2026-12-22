@@ -26,6 +26,22 @@ fn host() -> (TempDir, Paths) {
     (dir, paths)
 }
 
+/// An output whose reader leaves when a write starts with this text.
+struct ClosedAt(&'static str);
+
+impl Write for ClosedAt {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if data.starts_with(self.0.as_bytes()) {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn status_text(manager: &Fake, paths: &Paths) -> String {
     let mut out = Vec::new();
     status(manager, paths, &mut out).unwrap();
@@ -151,16 +167,17 @@ fn status_ends_with_the_last_ten_lines_of_frpc_log() {
     assert!(header.contains("frpc log (last 10 lines;"), "{text}");
 }
 
-/// Unless the service runs, frpc's lines are from an earlier run, which may not be the service's last: that one can
-/// fail before it starts frpc. `Unknown` is what systemd's wait before a restart reads as.
+/// The lines of a service that is not running are from frpc's last run, which may not be the service's: that one can
+/// fail before it starts frpc. In an unknown state (systemd's wait before a restart, or a stop under way) they may be.
 #[test]
 fn status_says_when_the_log_tail_is_from_the_last_run() {
-    for state in [State::Stopped, State::Failed, State::Unknown] {
+    for (state, when) in [
+        (State::Stopped, "from frpc's last run"),
+        (State::Failed, "from frpc's last run"),
+        (State::Unknown, "which may be from frpc's last run"),
+    ] {
         let text = status_with_log(state, 3);
-        assert!(
-            text.contains("frpc log (last 10 lines, from frpc's last run;"),
-            "{text}"
-        );
+        assert!(text.contains(&format!("frpc log (last 10 lines, {when};")), "{text}");
     }
     let text = status_with_log(State::Running, 3);
     assert!(!text.contains("last run"), "{text}");
@@ -186,7 +203,7 @@ fn status_shows_the_header_alone_for_an_empty_log() {
 fn status_says_when_a_log_cannot_be_read() {
     let text = status_with(State::Running, |paths| {
         fs::create_dir(paths.frpc_log()).unwrap();
-        fs::create_dir(paths.log_dir.join("supervisor.log")).unwrap();
+        fs::create_dir(paths.supervisor_log()).unwrap();
     });
 
     let (_, tail) = text.split_once(FINGERPRINT).unwrap();
@@ -197,12 +214,12 @@ fn status_says_when_a_log_cannot_be_read() {
     assert!(!text.contains("log (last"), "{text}");
 }
 
-/// Where the reason a `run` failed before it started frpc is: there is no log of frpc's then. The lines have their own
-/// time stamps and may be older than the service's last run, so the header does not say they are from it.
+/// A `run` that fails before it starts frpc leaves its reason only here. The lines are time-stamped and may predate
+/// the service's last run, so the header does not say they are from it.
 #[test]
 fn status_ends_with_the_last_three_lines_of_supervisor_log() {
     let text = status_with(State::Failed, |paths| {
-        fs::write(paths.log_dir.join("supervisor.log"), "one\ntwo\nthree\nfour\nfive\n").unwrap()
+        fs::write(paths.supervisor_log(), "one\ntwo\nthree\nfour\nfive\n").unwrap()
     });
 
     let expected = "\nfrpc log: no log yet\n\
@@ -230,6 +247,10 @@ fn status_shows_the_logs_and_then_fails_when_the_settings_cannot_be_read() {
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("\nfrom frpc\n"), "{file}: {text}");
         assert!(text.ends_with("\nfrom the supervisor\n"), "{file}: {text}");
+
+        // `status | head` closes stdout before the logs: the settings' error is still the one reported.
+        let err = status(&manager, &paths, &mut ClosedAt("frpc log")).unwrap_err();
+        assert!(format!("{err:#}").contains(file), "{err:#}");
     }
 }
 
