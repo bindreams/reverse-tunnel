@@ -17,7 +17,8 @@ from dotenv import dotenv_values
 
 from ctl import certs, cli, compose
 from ctl.registry import RegistryError, locked, read_aliases, read_hosts, write_hosts
-from unix_only import needs_flock, needs_sh
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs Unix: the state lock is fcntl.flock")
 
 T = "t.test"
 H = "sha256:" + "1" * 64
@@ -91,7 +92,6 @@ def wait_blocked(proc, lock):
         time.sleep(0.01)  # a poll interval; the condition is the lock queue
 
 
-@needs_flock
 def test_init_idempotent(bridge, capsys):
     assert cli.main(["init"]) == 0
     code = capsys.readouterr().out
@@ -106,7 +106,6 @@ def test_init_idempotent(bridge, capsys):
     assert files == {p: p.read_bytes() for p in Path().rglob("*") if p.is_file()}
 
 
-@needs_flock
 @pytest.mark.parametrize(
     "env, network, unresolvable, message",
     [
@@ -127,7 +126,6 @@ def test_init_checks(bridge, monkeypatch, capsys, env, network, unresolvable, me
     assert not Path("tls").exists()
 
 
-@needs_flock
 def test_add_then_revoke(inited):
     assert cli.main(["add", "web", H]) == 0
     assert read_hosts(Path("state/hosts.yaml")) == {"web": H}
@@ -141,7 +139,6 @@ def test_add_then_revoke(inited):
     assert len(inited) == 2
 
 
-@needs_flock
 def test_comments_survive_add_and_revoke(inited):
     Path("state/hosts.yaml").write_text(f"a: {H}  # one\nc: {H}  # two\ne: {H}  # three\n")
     assert cli.main(["add", "d", H2]) == 0
@@ -149,7 +146,6 @@ def test_comments_survive_add_and_revoke(inited):
     assert Path("state/hosts.yaml").read_text() == f"a: {H}  # one\nd: {H2}\ne: {H}  # three\n"
 
 
-@needs_flock
 def test_ctl_rewrites_keep_long_entries_on_one_line(inited):
     host_line = "myhost: sha256:60e05bd1b195af2f94112fa7197a5c88289058840ce7c6df9693756bc6250f55  # office laptop\n"
     alias_line = f"{'a' * 63}.{'b' * 63}.yourdomain.tld: {'s' * 63}.{'h' * 63}.{T}\n"
@@ -161,7 +157,6 @@ def test_ctl_rewrites_keep_long_entries_on_one_line(inited):
     assert Path("state/aliases.yaml").read_text().startswith(alias_line)
 
 
-@needs_flock
 @pytest.mark.parametrize("host", ["22", "null", "true", "1e3", "0x1f"])
 def test_quoted_numeric_host_round_trips(inited, host):
     assert cli.main(["add", host, H]) == 0
@@ -169,7 +164,6 @@ def test_quoted_numeric_host_round_trips(inited, host):
     assert read_hosts(Path("state/hosts.yaml")) == {host: H}
 
 
-@needs_flock
 def test_a_syntax_error_in_the_registry_stops_ctl_before_any_change(inited, capsys):
     broken = f"a: {H}\nb: [1, 2}}\n"
     Path("state/hosts.yaml").write_text(broken)
@@ -181,7 +175,6 @@ def test_a_syntax_error_in_the_registry_stops_ctl_before_any_change(inited, caps
     assert inited == []
 
 
-@needs_flock
 @pytest.mark.parametrize("host, digest", [("Bad_Name", H), ("web", "sha256:abc")])
 def test_add_rejects_bad_name_and_bad_hash(inited, host, digest):
     assert cli.main(["add", host, digest]) == 1
@@ -189,7 +182,6 @@ def test_add_rejects_bad_name_and_bad_hash(inited, host, digest):
     assert inited == []
 
 
-@needs_flock
 def test_concurrent_add(inited):
     state = Path("state")
     with locked(state):
@@ -201,7 +193,6 @@ def test_concurrent_add(inited):
     assert f"*.a.{T}" in GENERATED.read_text() and f"*.b.{T}" in GENERATED.read_text()
 
 
-@needs_flock
 @pytest.mark.parametrize("public", ["nodots", f"x.{T}", "a b.yourdomain.tld", "a`b.yourdomain.tld"])
 def test_alias_rejects_bad_public_name(inited, public):
     assert cli.main(["alias", public, f"svc.web.{T}"]) == 1
@@ -209,7 +200,6 @@ def test_alias_rejects_bad_public_name(inited, public):
     assert inited == []
 
 
-@needs_flock
 def test_alias_requires_backend_under_T(inited):
     assert cli.main(["alias", "media.yourdomain.tld", f"svc.web.{T}"]) == 0
     assert read_aliases(Path("state/aliases.yaml"), T) == {"media.yourdomain.tld": f"svc.web.{T}"}
@@ -219,7 +209,6 @@ def test_alias_requires_backend_under_T(inited):
     assert read_aliases(Path("state/aliases.yaml"), T) == {}
 
 
-@needs_flock
 def test_revoke_prints_restart_hint(inited, monkeypatch, capsys):
     cli.main(["add", "web", H])
     monkeypatch.setattr(compose, "compose_up", docker_down)
@@ -248,7 +237,6 @@ def split_init(out):
     return before + header_end, code
 
 
-@needs_flock
 def test_join_code_prints_wrapped(inited, capsys):
     trust = Path("tls/trust.pem")
     trust.write_text(trust.read_text() + certs.make_cert(T)[0])  # a rotation appends the new certificate
@@ -278,7 +266,6 @@ def test_cert_is_ml_dsa_65():
     assert load_pem_private_key(key_pem.encode(), None).public_key() == cert.public_key()
 
 
-@needs_flock
 def test_init_concurrent(bridge):
     state = Path("state")
     state.mkdir()
@@ -295,7 +282,6 @@ def test_init_concurrent(bridge):
     assert key.public_key() == cert.public_key()
 
 
-@needs_flock
 def test_init_domain_change_fails(inited, capsys):
     key = Path("tls/frps.key").read_bytes()
     Path(".env").write_text(Path(".env").read_text().replace(T, "other.test"))
@@ -305,7 +291,6 @@ def test_init_domain_change_fails(inited, capsys):
     assert Path("tls/frps.key").read_bytes() == key
 
 
-@needs_flock
 def test_docker_failure_after_write_is_reported(inited, monkeypatch, capsys):
     monkeypatch.setattr(compose, "compose_up", docker_down)
     assert cli.main(["add", "web", H]) == 1
@@ -320,7 +305,6 @@ def test_docker_failure_after_write_is_reported(inited, monkeypatch, capsys):
     assert inited == [(Path.cwd(), False)]
 
 
-@needs_flock
 def test_list_regenerates(inited, capsys):
     hand_edit = f"# mine\r\nweb: {H}\r\n".encode()
     Path("state/hosts.yaml").write_bytes(hand_edit)
@@ -330,7 +314,6 @@ def test_list_regenerates(inited, capsys):
     assert Path("state/hosts.yaml").read_bytes() == hand_edit
 
 
-@needs_flock
 def test_init_edits_env_in_place(bridge):
     original = f"# mine\nTUNNEL_DOMAIN={T}\nOTHER=1 # no newline at the end"
     Path(".env").write_text(original)
@@ -356,7 +339,6 @@ BREAKS = {
 }
 
 
-@needs_flock
 @pytest.mark.parametrize("break_it", BREAKS.values(), ids=BREAKS)
 def test_init_never_replaces_trusted_certificate(inited, capsys, break_it):
     break_it()
@@ -367,7 +349,6 @@ def test_init_never_replaces_trusted_certificate(inited, capsys, break_it):
     assert broken == {path: path.read_bytes() for path in Path("tls").iterdir()}
 
 
-@needs_flock
 def test_init_recovers_before_any_host_trusts(inited):
     Path("tls/frps.crt").unlink()  # as after init was killed between the key and the certificate
     Path("tls/trust.pem").unlink()
@@ -377,7 +358,6 @@ def test_init_recovers_before_any_host_trusts(inited):
     assert Path("tls/trust.pem").read_bytes() == Path("tls/frps.crt").read_bytes()
 
 
-@needs_flock
 @pytest.mark.parametrize("name", ["frps.crt", "frps.key", "trust.pem"])
 def test_init_reports_unusable_certificate_files(inited, capsys, name):
     Path("tls", name).write_text("not a pem")
@@ -386,7 +366,6 @@ def test_init_reports_unusable_certificate_files(inited, capsys, name):
     assert "tls" in capsys.readouterr().err
 
 
-@needs_flock
 def test_init_state_dir_is_readable_by_the_plugin(bridge):
     old = os.umask(0o077)
     try:
@@ -404,7 +383,6 @@ def test_init_in_wrong_folder_leaves_nothing(bridge, tmp_path):
     assert list(elsewhere.iterdir()) == []
 
 
-@needs_sh
 def test_network_exists_reports_docker_failure(docker, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_EXIT", "1")
     monkeypatch.setenv("FAKE_STDERR", "Error response from daemon: network gateway not found")
@@ -421,7 +399,6 @@ def test_network_exists_reports_docker_failure(docker, tmp_path, monkeypatch):
         compose.network_exists("gateway")
 
 
-@needs_sh
 def test_compose_up_builds_for_init_and_never_touches_an_existing_frps(docker, tmp_path, monkeypatch):
     base = "compose -p reverse-tunnel -f compose.yaml -f compose.generated.yaml"
     listing = f"{base} ps -a -q reverse-tunnel-frps"
@@ -454,7 +431,6 @@ def test_compose_up_builds_for_init_and_never_touches_an_existing_frps(docker, t
     ]
 
 
-@needs_sh
 def test_a_docker_failure_shows_dockers_stderr_and_brings_nothing_up(docker, tmp_path, monkeypatch, capfd):
     monkeypatch.setenv("FAKE_EXIT", "1")
     monkeypatch.setenv("FAKE_STDERR", "Cannot connect to the Docker daemon")
@@ -464,7 +440,6 @@ def test_a_docker_failure_shows_dockers_stderr_and_brings_nothing_up(docker, tmp
     assert " up " not in Path(f"{docker}.log").read_text()
 
 
-@needs_flock
 def test_init_starts_the_bridge_and_prints_the_join_code_last_under_a_label(bridge, monkeypatch, capsys):
     def up(folder, build=False):
         assert build, "init builds both images"
@@ -480,7 +455,6 @@ def test_init_starts_the_bridge_and_prints_the_join_code_last_under_a_label(brid
     assert "Join code" in label and "reverse-tunnel install" in label and "ctl join-code" in label
 
 
-@needs_flock
 def test_init_says_how_to_apply_a_change_to_a_frps_it_kept(bridge, monkeypatch, capsys):
     monkeypatch.setattr(compose, "compose_up", lambda folder, build=False: True)
     assert cli.main(["init"]) == 0
@@ -492,20 +466,17 @@ def test_init_says_how_to_apply_a_change_to_a_frps_it_kept(bridge, monkeypatch, 
     assert "tunnel" in note[0] and "restart" not in note[0]
 
 
-@needs_flock
 def test_init_prints_no_blank_line_when_its_handler_has_no_text(bridge, monkeypatch, capsys):
     monkeypatch.setitem(cli.COMMANDS, "init", cli.COMMANDS["init"]._replace(handler=lambda *args: ""))
     assert cli.main(["init"]) == 0
     assert capsys.readouterr().out == ""
 
 
-@needs_flock
 def test_init_says_nothing_of_frps_when_it_had_no_container(bridge, capsys):
     assert cli.main(["init"]) == 0
     assert "kept as it is" not in capsys.readouterr().out
 
 
-@needs_flock
 def test_a_command_other_than_init_brings_the_whole_bridge_up_without_a_build(inited):
     assert cli.main(["list"]) == 0
     assert inited == [(Path.cwd(), False)]
@@ -525,7 +496,6 @@ def test_every_command_and_argument_has_help(name, capsys):
         assert text and squeeze(text) in shown, f"{name} {argument} has no help"
 
 
-@needs_flock
 def test_bring_up_holds_the_state_lock(inited, monkeypatch):
     ran = []
 
@@ -545,7 +515,6 @@ def test_bring_up_holds_the_state_lock(inited, monkeypatch):
     assert ran, "the bring-up did not run, so the lock was never checked"
 
 
-@needs_flock
 def test_a_failed_first_bring_up_says_to_rerun_init_which_prints_the_join_code(bridge, monkeypatch, capsys):
     monkeypatch.setattr(compose, "compose_up", docker_down)
     assert cli.main(["init"]) == 1
@@ -554,7 +523,6 @@ def test_a_failed_first_bring_up_says_to_rerun_init_which_prints_the_join_code(b
     assert "rt1:" not in captured.out
 
 
-@needs_flock
 def test_failed_registry_write_prints_nothing(inited, monkeypatch, capsys):
     cli.main(["add", "web", H])
 
@@ -577,7 +545,6 @@ def clients(*entries):
     return json.dumps([{"user": "x", "online": True, "lastConnectedAt": 5} | entry for entry in entries])
 
 
-@needs_flock
 def test_list_prints_the_registry_then_who_is_online_and_since_when(inited, monkeypatch, capsys):
     cli.main(["add", "web", H])
     cli.main(["add", "db", H2])
@@ -598,7 +565,6 @@ def test_list_prints_the_registry_then_who_is_online_and_since_when(inited, monk
     ]
 
 
-@needs_flock
 def test_list_asks_frps_after_the_bring_up(inited, monkeypatch):
     cli.main(["add", "web", H])
     calls = []
@@ -608,7 +574,6 @@ def test_list_asks_frps_after_the_bring_up(inited, monkeypatch):
     assert calls == ["up", "ask"]
 
 
-@needs_flock
 def test_list_asks_frps_with_the_registry_lock_released(inited, monkeypatch, capsys):
     cli.main(["add", "web", H])
 
@@ -628,7 +593,6 @@ def test_list_asks_frps_with_the_registry_lock_released(inited, monkeypatch, cap
     assert capsys.readouterr().out.splitlines() == [f"host web {H}", "presence web offline"]
 
 
-@needs_flock
 def test_a_failed_bring_up_still_lists_the_registry_then_the_error(inited, monkeypatch, capsys):
     cli.main(["add", "web", H])
     monkeypatch.setattr(compose, "compose_up", docker_down)
@@ -639,7 +603,6 @@ def test_a_failed_bring_up_still_lists_the_registry_then_the_error(inited, monke
     assert "the bridge was not brought up" in err
 
 
-@needs_flock
 def test_list_with_an_frps_that_does_not_listen_says_unknown_and_to_restart_it(inited, monkeypatch, capsys):
     cli.main(["add", "web", H])
 
@@ -656,7 +619,6 @@ def test_list_with_an_frps_that_does_not_listen_says_unknown_and_to_restart_it(i
     assert "may not listen yet" in err
 
 
-@needs_flock
 @pytest.mark.parametrize(
     "answer",
     [
@@ -688,7 +650,6 @@ def test_an_unusable_answer_from_frps_says_unknown_with_its_reason_and_no_restar
     assert "frps's answer" in err and "restart" not in err
 
 
-@needs_flock
 def test_list_when_frps_cannot_be_asked_says_unknown_with_its_reason_and_no_restart_hint(inited, monkeypatch, capsys):
     cli.main(["add", "web", H])
 
@@ -708,7 +669,6 @@ def test_the_api_address_ctl_asks_is_the_one_frps_listens_on():
     assert (frps["webServer"]["addr"], frps["webServer"]["port"]) == (compose.FRPS_API_ADDR, compose.FRPS_API_PORT)
 
 
-@needs_sh
 def test_frps_clients_asks_frps_to_read_its_own_loopback_api(docker, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_STDOUT", "[]")
     assert compose.frps_clients(tmp_path).strip() == "[]"
@@ -718,7 +678,6 @@ def test_frps_clients_asks_frps_to_read_its_own_loopback_api(docker, tmp_path, m
     ]
 
 
-@needs_sh
 def test_frps_clients_tells_a_refused_connection_from_other_failures(docker, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_EXIT", "1")
     monkeypatch.setenv("FAKE_STDERR", "wget: can't connect to remote host (127.0.0.1): Connection refused")
@@ -731,7 +690,6 @@ def test_frps_clients_tells_a_refused_connection_from_other_failures(docker, tmp
     assert not isinstance(raised.value, compose.FrpsApiMissing)
 
 
-@needs_sh
 def test_frps_clients_says_when_frps_did_not_answer(docker, tmp_path, monkeypatch):
     """The text is what busybox `wget -T` prints for a listener that accepts and never answers (the CI bridge job
     checks it against the real one)."""
@@ -742,7 +700,6 @@ def test_frps_clients_says_when_frps_did_not_answer(docker, tmp_path, monkeypatc
     assert not isinstance(raised.value, compose.FrpsApiMissing)
 
 
-@needs_sh
 def test_frps_clients_gives_up_on_a_docker_that_hangs(docker, tmp_path, monkeypatch):
     """`wget -T` bounds only `wget`: a `docker compose exec` that never returns is stopped by the caller's limit."""
     monkeypatch.setenv("FAKE_HANG", "1")
