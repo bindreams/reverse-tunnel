@@ -71,7 +71,8 @@ impl Paths {
     }
 
     /// The system's paths. Fails if one is not valid Unicode, so later code may rely on that, and on Windows if the
-    /// bin dir contains `%`, which `cmd` and the system `PATH` read as a variable.
+    /// bin dir contains `%`, which `cmd` and the system `PATH` read as a variable, or `;`, which separates the entries
+    /// of the system `PATH`.
     pub fn system() -> Result<Paths> {
         let (bin_dir, config_dir, log_dir, lock, link) = layout()?;
         for dir in [&bin_dir, &config_dir, &log_dir] {
@@ -79,10 +80,10 @@ impl Paths {
         }
         #[cfg(windows)]
         ensure!(
-            !bin_dir.to_string_lossy().contains('%'),
-            "{} contains `%`. Windows reads `%NAME%` as a variable in the commands that finish `uninstall` and in the \
-             system `PATH`, so reverse-tunnel cannot be installed while the system's Program Files folder has `%` in \
-             its path.",
+            !bin_dir.to_string_lossy().contains(['%', ';']),
+            "{} contains `%` or `;`. Windows reads `%NAME%` as a variable in the commands that finish `uninstall` and \
+             in the system `PATH`, and `;` separates the entries of the system `PATH`, so reverse-tunnel cannot be \
+             installed while the system's Program Files folder has either in its path.",
             bin_dir.display()
         );
         Ok(Paths {
