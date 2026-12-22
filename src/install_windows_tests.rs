@@ -88,11 +88,11 @@ fn once_the_installed_binary_is_gone_the_rerun_advice_names_the_leftover_images_
 
     let advice = rerun_uninstall(&paths);
 
-    let by_image = |image: &PathBuf| format!("`\"{}\" uninstall`", image.display());
+    let by_image = |image: &PathBuf| format!("`& '{}' uninstall`", image.display());
     assert_eq!(
         advice,
         format!(
-            "run {} in an elevated prompt (the installed binary is gone)",
+            "run {} in an elevated PowerShell (the installed binary is gone)",
             images.iter().map(by_image).collect::<Vec<_>>().join(" or ")
         )
     );
@@ -115,7 +115,7 @@ fn the_rerun_advice_does_not_name_a_leftover_that_was_another_program() {
     assert_eq!(
         rerun_uninstall(&paths),
         format!(
-            "run `\"{}\" uninstall` in an elevated prompt (the installed binary is gone)",
+            "run `& '{}' uninstall` in an elevated PowerShell (the installed binary is gone)",
             ours.display()
         )
     );

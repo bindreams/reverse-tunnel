@@ -391,7 +391,7 @@ fn install_refused_during_an_uninstall_says_how_to_run_it_again() {
     fs::write(service::exe(&machine.paths), "").unwrap();
     assert_eq!(
         rerun_uninstall(&machine.paths),
-        format!("run `sudo {} uninstall`", service::exe(&machine.paths).display())
+        format!("run `sudo '{}' uninstall`", service::exe(&machine.paths).display())
     );
 }
 

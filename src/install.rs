@@ -650,7 +650,8 @@ fn rerun_install(exe: &Path, flags: &[String]) -> String {
 pub fn rerun_uninstall(paths: &Paths) -> String {
     let exe = service::exe(paths);
     if exe.exists() {
-        format!("run `sudo {} uninstall`", exe.display())
+        let exe = quoted_exe(&exe).expect("Paths::system() guarantees Unicode");
+        format!("run `sudo {exe} uninstall`")
     } else {
         "run `uninstall` with `sudo` and any `reverse-tunnel` binary (the installed one is gone)".to_string()
     }
@@ -670,16 +671,16 @@ pub fn rerun_uninstall(paths: &Paths) -> String {
     }
     // Advice: a folder that cannot be listed has no image to name.
     let images = leftovers::images_of_the_binary(paths).unwrap_or_default();
-    if images.is_empty() {
+    let by_image: Vec<_> = images
+        .iter()
+        .filter_map(|image| Some(format!("`& {} uninstall`", quoted_exe(image)?)))
+        .collect();
+    if by_image.is_empty() {
         return "run `uninstall` in an elevated prompt with any `reverse-tunnel` binary (the installed one is gone)"
             .to_string();
     }
-    let by_image: Vec<_> = images
-        .iter()
-        .map(|image| format!("`\"{}\" uninstall`", image.display()))
-        .collect();
     format!(
-        "run {} in an elevated prompt (the installed binary is gone)",
+        "run {} in an elevated PowerShell (the installed binary is gone)",
         by_image.join(" or ")
     )
 }
