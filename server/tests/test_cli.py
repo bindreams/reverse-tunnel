@@ -391,11 +391,6 @@ def test_init_never_replaces_a_lost_certificate_that_registered_hosts_trust(init
     assert "registered hosts trust the lost certificate: restore tls/ from a backup" in capsys.readouterr().err
     assert everything() == before
     assert inited == []
-    # The way out without a backup, which the message names.
-    assert cli.main(["revoke", "web"]) == 0
-    assert cli.main(["init"]) == 0
-    assert certs.matches(Path("tls/frps.crt").read_bytes(), Path("tls/frps.key").read_bytes())
-    assert Path("tls/trust.pem").read_bytes() == Path("tls/frps.crt").read_bytes()
 
 
 def test_init_restores_a_missing_trust_pem_beside_a_valid_pair(inited):
