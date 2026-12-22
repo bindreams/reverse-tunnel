@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::test_support::{Closed, serve_http_on_loopback};
+use crate::test_support::{Closed, host_dirs, serve_http_on_loopback};
 
 const ASSET: &str = "reverse-tunnel-x86_64-unknown-linux-gnu";
 const BINARY: &[u8] = b"the newer build";
@@ -182,4 +182,28 @@ fn two_upgrades_stage_separate_executables() {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(first.metadata().unwrap().permissions().mode() & 0o777, 0o755);
     }
+}
+
+/// The error of `upgrade` while an uninstall is unfinished. There is no bin dir and no file at `from`: an
+/// `upgrade` that does not refuse fails on one of them, before the network and before any binary.
+fn upgrade_during_an_uninstall(from: Option<&str>) -> String {
+    let (dir, paths) = host_dirs();
+    fs::write(paths.config_dir.join("uninstalling"), "").unwrap();
+    let from = from.map(|name| dir.path().join(name));
+
+    let err = upgrade(&paths, from.as_deref(), &mut io::sink()).unwrap_err();
+
+    format!("{err:#}")
+}
+
+#[test]
+fn upgrade_to_a_release_refuses_while_an_uninstall_has_not_finished() {
+    let err = upgrade_during_an_uninstall(None);
+    assert!(err.starts_with("an uninstall is in progress or failed"), "{err}");
+}
+
+#[test]
+fn upgrade_from_a_file_refuses_while_an_uninstall_has_not_finished() {
+    let err = upgrade_during_an_uninstall(Some("no-such-binary"));
+    assert!(err.starts_with("an uninstall is in progress or failed"), "{err}");
 }
