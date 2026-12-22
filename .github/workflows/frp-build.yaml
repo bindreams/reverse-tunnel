@@ -22,6 +22,7 @@ on:
       - server/pyproject.toml
       - server/testdata/bridge.pem
       - server/uv.lock
+      - src/testdata/frpc.toml
 
 # One dispatch at a time: GitHub lets two drafts share a tag, so concurrent runs could both pass the absence checks.
 concurrency:
@@ -40,6 +41,7 @@ jobs:
       frp_version: ${{ steps.pins.outputs.frp_version }}
       go_version: ${{ steps.pins.outputs.go_version }}
       frp_sum: ${{ steps.pins.outputs.frp_sum }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -48,6 +50,14 @@ jobs:
         id: pins
         shell: bash
         run: bash scripts/build-frp.sh --pins | tee -a "$GITHUB_OUTPUT"
+
+      - name: Read the targets from the script
+        id: matrix
+        shell: bash
+        run: |
+          # Assigned first, so that a failing script fails the step.
+          matrix="$(bash scripts/build-frp.sh --matrix)"
+          echo "matrix=$matrix" | tee -a "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -91,26 +101,14 @@ jobs:
           path: cert
           if-no-files-found: error
 
-  # macos-26-intel is GitHub's Intel macOS runner.
   check:
     name: Check (${{ matrix.target }})
     needs: [build, handshake-cert]
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - target: linux_amd64
-            runner: ubuntu-latest
-          - target: linux_arm64
-            runner: ubuntu-24.04-arm
-          - target: darwin_arm64
-            runner: macos-latest
-          - target: darwin_amd64
-            runner: macos-26-intel
-          - target: windows_amd64
-            runner: windows-latest
+      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    # Room for defender-live's and the frps build's own limits, so that either fails its step first.
+    # Room for the steps' own limits, so that each fails its step first.
     timeout-minutes: 30
     env:
       FRP_VERSION: ${{ needs.build.outputs.frp_version }}
@@ -133,7 +131,7 @@ jobs:
           archive: dist/${{ env.NAME }}${{ runner.os == 'Windows' && '.zip' || '.tar.gz' }}
           dest: frp
 
-      # The config as src/frpc.rs renders it for the YAML in src/frpc_tests.rs.
+      # A test in src/frpc_tests.rs holds src/testdata/frpc.toml equal to what src/frpc.rs renders.
       - name: frpc verify accepts a rendered config
         shell: bash
         env:
@@ -151,31 +149,11 @@ jobs:
           # A JSON string is a TOML basic string, as in render.
           ca="$(jq -n --arg p "$ca_file" '$p')"
 
-          cat > "$RUNNER_TEMP/frpc.toml" <<EOF
-          serverAddr = "tunnel.example.test"
-          serverPort = 7000
-          user = "myhost"
-          loginFailExit = false
-          transport.protocol = "quic"
-          transport.tls.trustedCaFile = $ca
-          auth.token = "{{ .Envs.RT_BRIDGE_TOKEN }}"
-          metadatas.token = "{{ .Envs.RT_HOST_TOKEN }}"
-          log.to = "console"
-          log.level = "info"
-          log.disablePrintColor = true
-
-          [[proxies]]
-          name = "jellyfin"
-          type = "http"
-          localPort = 8096
-          customDomains = ["jellyfin.myhost.tunnel.example.test"]
-
-          [[proxies]]
-          name = "ssh"
-          type = "http"
-          localPort = 41234
-          customDomains = ["ssh.myhost.tunnel.example.test", "myhost.tunnel.example.test"]
-          EOF
+          # ENVIRON, not -v: -v reads backslash escapes.
+          ca="$ca" awk '
+              /^transport\.tls\.trustedCaFile = / { print "transport.tls.trustedCaFile = " ENVIRON["ca"]; next }
+              { print }
+          ' src/testdata/frpc.toml > "$RUNNER_TEMP/frpc.toml"
           cat "$RUNNER_TEMP/frpc.toml"
 
           [[ "$("$frpc" -v)" == "$FRP_VERSION" ]]
@@ -206,6 +184,9 @@ jobs:
       # frpc dials 127.0.0.1 and checks the certificate's name through serverName, so that nothing depends on how
       # `localhost` resolves. Port 17000: macOS's AirPlay Receiver may hold 7000.
       - name: frpc logs in over QUIC to frps with an ML-DSA-65 certificate
+        id: handshake
+        # frpc or frps may never log the line waited for.
+        timeout-minutes: 5
         shell: bash
         env:
           RT_BRIDGE_TOKEN: bridge-token
@@ -250,7 +231,7 @@ jobs:
           cat "$dir/frpc.toml"
 
           # Waits until `log` holds `pattern`; fails if process `pid` exits first. Subshell with xtrace off, so the
-          # spin isn't traced.
+          # polling isn't traced.
           wait_for_log() (
               set +x
               local pid="$1" log="$2" pattern="$3"
@@ -264,9 +245,9 @@ jobs:
                   fi
                   if [[ "$alive" == no ]]; then
                       echo "exited before '$pattern'" >&2
-                      cat "$dir"/*.log
                       return 1
                   fi
+                  sleep 1
               done
           )
 
@@ -276,8 +257,13 @@ jobs:
           "frp/$NAME/frpc$exe" -c "$dir/frpc.toml" > "$dir/frpc.log" 2>&1 &
           frpc_pid=$!
           wait_for_log "$frpc_pid" "$dir/frpc.log" 'login to server success'
-          cat "$dir/frps.log" "$dir/frpc.log"
           kill "$frpc_pid" "$frps_pid"
+
+      # A step of its own: the runner kills a timed-out step's shell, which may run no trap.
+      - name: Show the handshake's logs
+        if: ${{ !cancelled() && steps.handshake.outcome != 'skipped' }}
+        shell: bash
+        run: tail -n +1 "$RUNNER_TEMP"/handshake/*.log
 
   release:
     name: Create draft release
