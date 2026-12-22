@@ -1,5 +1,6 @@
 import os
 import stat
+import sys
 import threading
 
 import pytest
@@ -14,6 +15,8 @@ from ctl.registry import (
     write_aliases,
     write_hosts,
 )
+
+needs_unix = pytest.mark.skipif(sys.platform == "win32", reason="needs Unix: file locks, file modes and atomic_write")
 
 T = "t.test"
 MOVIES = "movies.yourdomain.tld"
@@ -152,7 +155,7 @@ def test_missing_registry_raises_file_not_found(tmp_path):
 
 def test_write_hosts_refuses_what_the_reader_rejects(tmp_path):
     path = tmp_path / "hosts.yaml"
-    write_hosts(path, {"keep": H1})
+    path.write_text(f"keep: {H1}\n")
     bad_entries = [({"ok": H1, "Bad": H1}, "Bad:"), ({"ok": "sha256:1"}, "ok:"), ({"a": 22}, "a: the value is a int")]
     for bad, culprit in bad_entries:
         with pytest.raises(RegistryError, match=f"^{culprit}"):
@@ -170,12 +173,13 @@ def test_write_hosts_refuses_what_the_reader_rejects(tmp_path):
 )
 def test_write_aliases_refuses_what_the_reader_rejects(tmp_path, bad):
     path = tmp_path / "aliases.yaml"
-    write_aliases(path, {DUP: "s.h.t.test"}, T)
+    path.write_text(f"{DUP}: s.h.t.test\n")
     with pytest.raises(RegistryError):
         write_aliases(path, bad, T)
     assert read_aliases(path, T) == {DUP: "s.h.t.test"}
 
 
+@needs_unix
 def test_put_inserts_in_sorted_position_and_the_file_is_written_with_lf(tmp_path):
     path = tmp_path / "hosts.yaml"
     path.write_bytes(f"b: {H1}  # b\r\nd: {H1}\r\n".encode())
@@ -197,6 +201,7 @@ def test_rewrite_refuses_to_replace_undecodable_bytes_in_a_comment(tmp_path):
     assert path.read_bytes() == original
 
 
+@needs_unix
 def test_comments_survive_when_an_empty_registry_gains_its_first_entry(tmp_path):
     path = tmp_path / "hosts.yaml"
     path.write_text("# my hosts\n")
@@ -206,6 +211,7 @@ def test_comments_survive_when_an_empty_registry_gains_its_first_entry(tmp_path)
     assert path.read_text() == f"# my hosts\n\na: {H1}\n"
 
 
+@needs_unix
 def test_written_mode_0644(tmp_path):
     old = os.umask(0o077)
     try:
@@ -217,6 +223,7 @@ def test_written_mode_0644(tmp_path):
         assert stat.S_IMODE((tmp_path / name).stat().st_mode) == 0o644
 
 
+@needs_unix
 def test_atomic_write_fsyncs(tmp_path, monkeypatch):
     synced = []
     real_fsync = os.fsync
@@ -245,6 +252,7 @@ def test_atomic_write_cleanup_failure_keeps_the_original_error(tmp_path, monkeyp
         registry.atomic_write(tmp_path / "f", b"data", 0o600)
 
 
+@needs_unix
 def test_atomic_write_over_an_existing_file_gives_new_content_and_mode(tmp_path):
     target = tmp_path / "f"
     target.write_bytes(b"old")
@@ -255,6 +263,7 @@ def test_atomic_write_over_an_existing_file_gives_new_content_and_mode(tmp_path)
     assert list(tmp_path.iterdir()) == [target]
 
 
+@needs_unix
 def test_atomic_write_failed_replace_keeps_the_old_file(tmp_path, monkeypatch):
     target = tmp_path / "f"
     target.write_bytes(b"old")
@@ -271,6 +280,7 @@ def test_atomic_write_failed_replace_keeps_the_old_file(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == [target]
 
 
+@needs_unix
 def test_lock_file_mode_0644(tmp_path):
     old = os.umask(0o077)
     try:
@@ -281,6 +291,7 @@ def test_lock_file_mode_0644(tmp_path):
     assert stat.S_IMODE((tmp_path / "lock").stat().st_mode) == 0o644
 
 
+@needs_unix
 def test_locked_works_on_a_read_only_lock_file(tmp_path):
     lock = tmp_path / "lock"
     lock.touch(mode=0o444)
@@ -289,6 +300,7 @@ def test_locked_works_on_a_read_only_lock_file(tmp_path):
     assert stat.S_IMODE(lock.stat().st_mode) == 0o444
 
 
+@needs_unix
 def test_locked_acquires_after_losing_the_creation_race(tmp_path, monkeypatch):
     real_link = os.link
 
@@ -307,6 +319,7 @@ def _blocked_flocks():
         return [line for line in f if "->" in line and f" {os.getpid()} " in line]
 
 
+@needs_unix
 def test_locked_excludes(tmp_path):
     acquired = threading.Event()
     failures = []
