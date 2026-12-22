@@ -31,42 +31,12 @@ fn proxy(out: &str, name: &str) -> String {
     table.to_string()
 }
 
+/// The frp build workflow runs the frpc it builds on testdata/frpc.toml too.
 #[test]
-fn render_transport() {
-    let p = Paths::testing("root");
-    let ca = serde_json::to_string(p.bridge_pem().to_str().unwrap()).unwrap();
-    let out = render(&Config::parse(YAML).unwrap(), WS_PORT, &p);
-    for line in [
-        "serverAddr = \"tunnel.example.test\"",
-        "serverPort = 7000",
-        "transport.protocol = \"quic\"",
-        &format!("transport.tls.trustedCaFile = {ca}"),
-        "user = \"myhost\"",
-        "loginFailExit = false",
-        "log.to = \"console\"",
-        "log.level = \"info\"",
-        "log.disablePrintColor = true",
-        "auth.token = \"{{ .Envs.RT_BRIDGE_TOKEN }}\"",
-        "metadatas.token = \"{{ .Envs.RT_HOST_TOKEN }}\"",
-    ] {
-        assert!(out.lines().any(|l| l == line), "missing line {line:?} in\n{out}");
-    }
-}
-
-#[test]
-fn render_http_service() {
-    let table = proxy(&render_yaml(YAML), "jellyfin");
-    assert!(table.contains("type = \"http\""));
-    assert!(table.contains("localPort = 8096"));
-    assert!(table.contains("customDomains = [\"jellyfin.myhost.tunnel.example.test\"]"));
-}
-
-#[test]
-fn render_tcp_service_points_at_listener() {
-    let table = proxy(&render_yaml(YAML), "ssh");
-    assert!(table.contains("type = \"http\""));
-    assert!(table.contains(&format!("localPort = {WS_PORT}")));
-    assert!(!table.contains("localPort = 22"));
+fn render_whole_config() {
+    let ca = serde_json::to_string(Paths::testing("root").bridge_pem().to_str().unwrap()).unwrap();
+    let want = include_str!("testdata/frpc.toml").replace("{ca}", &ca);
+    assert_eq!(render_yaml(YAML), want);
 }
 
 #[test]
