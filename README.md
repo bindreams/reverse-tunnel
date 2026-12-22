@@ -295,7 +295,8 @@ of them.
 
 `sudo reverse-tunnel uninstall` (on Windows, see below) prints the line to run in the bridge folder,
 `uv run ctl revoke <host>`, then removes everything, and prints "Removed." The removal continues if your session ends.
-Revoking does not cut the host's current connection; `ctl revoke` prints the command that does.
+After a removal that began and did not finish, `install`, `start`, `restart` and `upgrade` refuse until `uninstall`
+succeeds. Revoking does not cut the host's current connection; `ctl revoke` prints the command that does.
 
 **Windows**: `uninstall` also takes `%ProgramFiles%\reverse-tunnel` off the system `PATH`. `uninstall` refuses to run in
 a shell whose working directory is inside a folder it deletes: change to another directory first. A removal that cannot
@@ -323,5 +324,6 @@ folder (one that runs a file from it holds it as long as it runs) and stop it.
   one you downloaded, if you kept it. If neither the link, the installed binary nor the download is left, download the
   binary again with the commands in "Set up a host", and run `sudo ./reverse-tunnel uninstall` with it.
 - On Linux a failed removal's output is in the journal (`journalctl -u 'reverse-tunnel-uninstall-*'`); on a host whose
-  journal is not persistent it is lost at reboot, and rerunning `uninstall` shows it again. On macOS it is
-  `/Library/Logs/reverse-tunnel/uninstall.log`.
+  journal is not persistent it is lost at reboot, and rerunning `uninstall` shows it again. On macOS it is in
+  `/Library/Logs/reverse-tunnel-uninstall.log`, which also keeps the warnings of a removal that succeeds after your
+  session has ended; that file is safe to delete.
