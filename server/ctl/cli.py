@@ -284,7 +284,7 @@ def _run(args) -> None:
         if not valid_domain(domain):
             raise CtlError(f"TUNNEL_DOMAIN {domain!r} is not a valid tunnel domain")
         if command.bootstrap:
-            _create(STATE / "hosts.yaml", b"", 0o644)  # before the read: only a registry not there yet is empty
+            _create(STATE / "hosts.yaml", b"", 0o644)  # a first init has no registry yet, and `_init` needs it read
         hosts = _registry(read_hosts, STATE / "hosts.yaml")
         if command.bootstrap:
             _init(env, hosts)

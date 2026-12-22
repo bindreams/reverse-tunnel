@@ -348,6 +348,7 @@ BREAKS = {
 
 @pytest.mark.parametrize("break_it", BREAKS.values(), ids=BREAKS)
 def test_init_never_replaces_trusted_certificate(inited, capsys, break_it):
+    assert cli.main(["add", "web", H]) == 0
     break_it()
     broken = {path: path.read_bytes() for path in Path("tls").iterdir()}
     capsys.readouterr()
@@ -372,6 +373,11 @@ LOSSES = {
         Path("tls/frps.key").write_text(certs.make_cert(T)[1]),
         Path("tls/trust.pem").unlink(),
     ],
+    "key unusable, no trust.pem": lambda: [Path("tls/frps.key").write_text(""), Path("tls/trust.pem").unlink()],
+    "TUNNEL_DOMAIN changed, no trust.pem": lambda: [
+        Path(".env").write_text(Path(".env").read_text().replace(T, "other.test")),
+        Path("tls/trust.pem").unlink(),
+    ],
 }
 
 
@@ -388,7 +394,7 @@ def test_init_never_replaces_a_lost_certificate_that_registered_hosts_trust(init
     before = everything()
     capsys.readouterr()
     assert cli.main(["init"]) == 1
-    assert "registered hosts trust the lost certificate: restore tls/ from a backup" in capsys.readouterr().err
+    assert "registered hosts trust the old pair: restore tls/ from a backup" in capsys.readouterr().err
     assert everything() == before
     assert inited == []
 
