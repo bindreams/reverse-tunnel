@@ -184,8 +184,8 @@ fn two_upgrades_stage_separate_executables() {
     }
 }
 
-/// The error of `upgrade` while an uninstall is unfinished. There is no bin dir, which a removal deletes first, and no
-/// file at `from`: an `upgrade` that does not refuse fails on one of them, before the network and before any binary.
+/// The error of `upgrade` while an uninstall is unfinished. There is no bin dir and no file at
+/// `from`: an `upgrade` that does not refuse fails on one of them, before the network and before any binary.
 fn upgrade_during_an_uninstall(from: Option<&str>) -> String {
     let (dir, paths) = host_dirs();
     fs::write(paths.config_dir.join("uninstalling"), "").unwrap();

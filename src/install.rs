@@ -73,8 +73,9 @@ pub fn lock(paths: &Paths) -> Result<NamedLockGuard> {
         .with_context(|| format!("locking {}", paths.lock.display()))
 }
 
-/// Exists from the moment `uninstall --finish` begins to remove until the removal is done. While it does, `install`,
-/// `restart`, `start` and `upgrade` refuse, so that they do not install, run or write into what the removal deletes.
+/// Exists from the moment `uninstall --finish` begins to remove until only `config_dir`, the logs and, on Windows, the
+/// `PATH` entry are left. `install`, `restart`, `start` and `upgrade` refuse if it exists when they begin. Only `install`
+/// looks under the lock: the others do not guard against an `uninstall` run at the same time.
 fn uninstalling_file(paths: &Paths) -> PathBuf {
     paths.config_dir.join("uninstalling")
 }
@@ -271,10 +272,10 @@ pub fn uninstall(paths: &Paths) -> Result<()> {
 }
 
 /// Says how to revoke this host, hands the removal to `uninstall --finish` (see `spawn_finish`) and waits for it. `exe`
-/// is this binary. An error from starting the removal, or after, says how to run `uninstall` again.
+/// is this binary. An error from starting or waiting for the removal, or from its failure, says how to
+/// run `uninstall` again.
 fn hand_off(paths: &Paths, exe: &Path) -> Result<()> {
-    // Waits for a removal that is running (on Windows, may fail instead): `spawn_finish` would clear its log or its
-    // directory.
+    // Waits for a removal that holds it: `spawn_finish` would clear that one's log or directory.
     let lock = lock(paths)?;
     match revoke_line(paths) {
         Ok(line) => println!("Revoke this host on the bridge by running:\n    {line}"),
@@ -316,8 +317,7 @@ fn hand_off(paths: &Paths, exe: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The context of an error from starting the removal, which may have started all the same: `rerun` says how to run
-/// `uninstall` again.
+/// The context of an error from starting the removal; `rerun` says how to run `uninstall` again.
 fn not_started(rerun: &str) -> String {
     format!("the removal may not have started; to try again {rerun}")
 }
@@ -692,7 +692,7 @@ fn refuse_deleted_working_directory(paths: &Paths, cwd: &Path) -> Result<()> {
 /// Removes the service, then the files and the account. Repeating it finishes what a failed run left.
 pub fn finish_uninstall(paths: &Paths) -> Result<()> {
     let _lock = lock(paths)?;
-    // First, so that a removal that has begun is marked. A rerun may find `config_dir` gone.
+    // Before anything is removed. A rerun may find `config_dir` gone.
     make_dir(&paths.config_dir, PUBLIC_DIR)?;
     open_file(&uninstalling_file(paths), Perm::new(0o600), false)?;
     if let Err(err) = service::manager(paths)?.uninstall(&service::id())

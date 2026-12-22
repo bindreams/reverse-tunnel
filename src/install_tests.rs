@@ -226,8 +226,7 @@ fn uninstall_prints_revoke_line() {
     assert_eq!(revoke_line(&machine.paths).unwrap(), "uv run ctl revoke myhost");
 }
 
-/// `hand_off` with a binary that is not there: the removal cannot be started. macOS only: elsewhere the start asks the
-/// system's service manager (Windows has its own test on CI).
+/// `hand_off` with a binary that is not there. macOS only: elsewhere the start asks the system's service manager.
 #[cfg(target_os = "macos")]
 fn a_removal_that_cannot_start(machine: &Machine) -> anyhow::Error {
     hand_off(&machine.paths, &machine.dir.path().join("no-such-binary")).unwrap_err()
