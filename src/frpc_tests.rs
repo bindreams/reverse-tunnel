@@ -31,7 +31,7 @@ fn proxy(out: &str, name: &str) -> String {
     table.to_string()
 }
 
-/// The frp build workflow runs the released frpc on the same file.
+/// The frp build workflow runs the frpc it builds on testdata/frpc.toml too.
 #[test]
 fn render_whole_config() {
     let ca = serde_json::to_string(Paths::testing("root").bridge_pem().to_str().unwrap()).unwrap();

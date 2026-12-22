@@ -22,7 +22,7 @@ go_version=1.27.4
 # their hashes against the checksum database.
 frp_sum='h1:ZxKvRjQO19Y6XAVGJh3kYHQ6Jp9LDoPhUEtSN79Txk4='
 
-# <os> <arch> <runner that checks it> <tools...>. macos-26-intel is GitHub's Intel macOS runner.
+# <os> <arch> <runner that checks it> <tools...>.
 targets=(
     "linux amd64 ubuntu-latest frpc frps"
     "linux arm64 ubuntu-24.04-arm frpc frps"

@@ -54,7 +54,10 @@ jobs:
       - name: Read the targets from the script
         id: matrix
         shell: bash
-        run: echo "matrix=$(bash scripts/build-frp.sh --matrix)" | tee -a "$GITHUB_OUTPUT"
+        run: |
+          # Assigned first, so that a failing script fails the step.
+          matrix="$(bash scripts/build-frp.sh --matrix)"
+          echo "matrix=$matrix" | tee -a "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -143,9 +146,10 @@ jobs:
               frpc="$frpc.exe"
               ca_file="$(cygpath -w "$ca_file")"
           fi
-          # A JSON string is a TOML basic string, as in render. ENVIRON, not -v: -v reads backslash escapes.
+          # A JSON string is a TOML basic string, as in render.
           ca="$(jq -n --arg p "$ca_file" '$p')"
 
+          # ENVIRON, not -v: -v reads backslash escapes.
           ca="$ca" awk '
               /^transport\.tls\.trustedCaFile = / { print "transport.tls.trustedCaFile = " ENVIRON["ca"]; next }
               { print }
@@ -227,7 +231,7 @@ jobs:
           cat "$dir/frpc.toml"
 
           # Waits until `log` holds `pattern`; fails if process `pid` exits first. Subshell with xtrace off, so the
-          # spin isn't traced.
+          # polling isn't traced.
           wait_for_log() (
               set +x
               local pid="$1" log="$2" pattern="$3"
@@ -259,7 +263,7 @@ jobs:
       - name: Show the handshake's logs
         if: ${{ !cancelled() && steps.handshake.outcome != 'skipped' }}
         shell: bash
-        run: cat "$RUNNER_TEMP/handshake/frps.log" "$RUNNER_TEMP/handshake/frpc.log"
+        run: tail -n +1 "$RUNNER_TEMP"/handshake/*.log
 
   release:
     name: Create draft release
