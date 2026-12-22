@@ -18,8 +18,6 @@ from dotenv import dotenv_values
 from ctl import certs, cli, compose
 from ctl.registry import RegistryError, locked, read_aliases, read_hosts, write_hosts
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs Unix: the state lock is fcntl.flock")
-
 T = "t.test"
 H = "sha256:" + "1" * 64
 H2 = "sha256:" + "2" * 64
@@ -40,6 +38,8 @@ sys.exit(cli.main(sys.argv[1:]))
 @pytest.fixture
 def bridge(tmp_path, monkeypatch):
     """A bridge folder (the cwd) holding `.env`; Docker and DNS are faked. Returns the list of `compose_up` calls."""
+    if sys.platform == "win32":
+        pytest.skip("needs Unix: the state lock is fcntl.flock")
     (tmp_path / ".env").write_text(f"TUNNEL_DOMAIN={T}\n")
     monkeypatch.chdir(tmp_path)
     reloads = []

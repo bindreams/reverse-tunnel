@@ -12,8 +12,6 @@ from ctl.joincode import token_hash
 from ctl.plugin import make_server
 from ctl.registry import write_hosts
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs Unix: atomic_write renames its open file")
-
 SERVER = Path(__file__).parent.parent
 T = "t.test"
 ACCEPT = {"reject": False, "unchange": True}
@@ -39,6 +37,8 @@ def post(port, query, body, path="/handler", headers=None):
 @pytest.fixture
 def plugin(tmp_path):
     """The state directory and `ask(query, body)`, against a plugin where alice's token is `host-secret`."""
+    if sys.platform == "win32":
+        pytest.skip("needs Unix: atomic_write renames its open file")
     write_hosts(tmp_path / "hosts.yaml", {"alice": token_hash("host-secret")})
     server = make_server(tmp_path, T, 0)
     thread = threading.Thread(target=server.serve_forever)
