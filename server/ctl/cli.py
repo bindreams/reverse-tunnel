@@ -59,7 +59,7 @@ def _create(path: Path, data: bytes, mode: int) -> None:
         atomic_write(path, data, mode, exclusive=True)
 
 
-def _init(env: dict) -> None:
+def _init(env: dict, hosts: dict) -> None:
     """Check the deployment and create what is missing; `.env` only ever gains the lines it lacks."""
     domain = env["TUNNEL_DOMAIN"]
     if env.get("COMPOSE_FILE", COMPOSE_FILE) != COMPOSE_FILE:
@@ -70,7 +70,7 @@ def _init(env: dict) -> None:
         if not resolve(name):
             raise CtlError(f"cannot resolve {name}")
     try:
-        certs.ensure(domain, TLS)
+        certs.ensure(domain, TLS, hosts_registered=bool(hosts))
     except certs.CertError as e:
         raise CtlError(str(e)) from e
     missing = {"FRPS_TOKEN": secrets.token_hex(32), "COMPOSE_FILE": COMPOSE_FILE}
@@ -81,7 +81,6 @@ def _init(env: dict) -> None:
             text += "\n"
         atomic_write(ENV, (text + "".join(lines)).encode(), 0o600)  # it holds the frps token
     _create(TLS / "trust.pem", (TLS / "frps.crt").read_bytes(), 0o644)
-    _create(STATE / "hosts.yaml", b"", 0o644)
     _create(STATE / "aliases.yaml", b"", 0o644)
 
 
@@ -285,9 +284,11 @@ def _run(args) -> None:
         if not valid_domain(domain):
             raise CtlError(f"TUNNEL_DOMAIN {domain!r} is not a valid tunnel domain")
         if command.bootstrap:
-            _init(env)
-            env = dotenv_values(ENV)
+            _create(STATE / "hosts.yaml", b"", 0o644)  # a first init has no registry yet, and `_init` needs it read
         hosts = _registry(read_hosts, STATE / "hosts.yaml")
+        if command.bootstrap:
+            _init(env, hosts)
+            env = dotenv_values(ENV)
         aliases = _registry(read_aliases, STATE / "aliases.yaml", domain)
         old_hosts = dict(hosts)
         old_aliases = dict(aliases)

@@ -64,7 +64,9 @@ retry forever; uninstall them with `reverse-tunnel uninstall`.
   `etc/` only at start: after a change to it outside an [upgrade](#upgrade), run
   `docker compose restart reverse-tunnel-frps`.
 - Every host trusts the certificate in `tls/trust.pem`. Deleting `tls/` or replacing the certificate outside the
-  procedure below locks every host out; `ctl` refuses to regenerate it.
+  procedure below locks every host out; `ctl` refuses to regenerate it while `tls/trust.pem` exists or a host is
+  registered. Recovery without a backup of `tls/` is not documented yet
+  ([#168](https://github.com/bindreams/reverse-tunnel/issues/168)).
 - `tls/frps.key` and `.env` (the shared frps token) are secrets, and so are backups of this folder.
 - `compose.generated.yaml` is rewritten by `ctl`; don't edit it. `.env` selects it through `COMPOSE_FILE`. A
   `COMPOSE_FILE` exported in your shell overrides `.env`, so a plain `docker compose up -d` then drops the generated
