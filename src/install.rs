@@ -431,9 +431,8 @@ fn property<'a>(shown: &'a str, key: &str) -> Result<&'a str> {
 impl Removal {
     /// Waits for the removal's unit to end, then resets the failed units of removals, this one's among them.
     ///
-    /// A removal that the operator stops (`systemctl stop` on its unit: systemd counts an exit by SIGTERM as clean) or
-    /// resets (`systemctl reset-failed`) while this waits reads as ended. This is a stated limit: running `uninstall`
-    /// again finishes the removal.
+    /// A removal that failed and that the operator resets (`systemctl reset-failed`) before this has seen it reads as
+    /// ended. This is a stated limit: running `uninstall` again finishes the removal.
     fn wait(self) -> Result<WaitOutcome> {
         let show = [
             "systemctl",
@@ -546,6 +545,9 @@ fn spawn_finish(exe: &Path, _paths: &Paths) -> Result<Removal> {
         OsStr::new(&unit_arg),
         OsStr::new("-p"),
         OsStr::new("Type=exec"),
+        // systemd counts an exit by SIGTERM as clean, so a removal stopped halfway would read as one that ended.
+        OsStr::new("-p"),
+        OsStr::new("KillSignal=SIGKILL"),
         OsStr::new("--"),
         exe.as_os_str(),
         OsStr::new("uninstall"),
