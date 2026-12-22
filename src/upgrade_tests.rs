@@ -1,12 +1,10 @@
-use std::io::{self, BufRead, BufReader, Write};
-use std::net::TcpListener;
+use std::io;
 use std::sync::{Arc, Mutex};
-use std::thread;
 
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::test_support::Closed;
+use crate::test_support::{Closed, serve_http_on_loopback};
 
 const ASSET: &str = "reverse-tunnel-x86_64-unknown-linux-gnu";
 const BINARY: &[u8] = b"the newer build";
@@ -18,39 +16,25 @@ fn sums_line(data: &[u8], separator: &str) -> String {
 /// One response per route: its path, status, `Location` and body.
 type Route = (&'static str, u16, Option<&'static str>, Vec<u8>);
 
-/// Serves `routes` on a local port, one connection at a time. Returns the releases URL and the requests so far
-/// (`METHOD path`).
+/// Serves `routes`. Returns the releases URL and the requests so far (`METHOD path`).
 fn serve(routes: Vec<Route>) -> (String, Arc<Mutex<Vec<String>>>) {
-    let server = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}/releases", server.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = seen.clone();
-    thread::spawn(move || {
-        for conn in server.incoming() {
-            let mut conn = conn.unwrap();
-            let mut lines = BufReader::new(&conn).lines();
-            let request = lines.next().unwrap().unwrap();
-            // Read the whole request first: closing with unread input resets the connection.
-            while !lines.next().unwrap().unwrap().is_empty() {}
-            let mut words = request.split(' ');
-            let (method, path) = (words.next().unwrap().to_string(), words.next().unwrap().to_string());
-            log.lock().unwrap().push(format!("{method} {path}"));
-            let (_, status, location, body) = routes.iter().find(|route| route.0 == path).expect("a known path");
-            let location = location.map(|to| format!("Location: {to}\r\n")).unwrap_or_default();
-            let mut response = format!(
-                "HTTP/1.1 {status} X\r\n{location}Content-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            )
-            .into_bytes();
-            if method == "GET" {
-                response.extend_from_slice(body);
-            }
-            // One write: ureq follows a redirect as soon as it has the `Location` line and closes this connection, so
-            // a head sent in pieces would meet a closed socket. A failed write means the client has left.
-            let _ = conn.write_all(&response);
+    let root = serve_http_on_loopback(move |method, path| {
+        log.lock().unwrap().push(format!("{method} {path}"));
+        let (_, status, location, body) = routes.iter().find(|route| route.0 == path).expect("a known path");
+        let location = location.map(|to| format!("Location: {to}\r\n")).unwrap_or_default();
+        let mut response = format!(
+            "HTTP/1.1 {status} X\r\n{location}Content-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        if method == "GET" {
+            response.extend_from_slice(body);
         }
+        [response]
     });
-    (base, seen)
+    (format!("{root}/releases"), seen)
 }
 
 #[test]
