@@ -281,6 +281,8 @@ fn hand_off(paths: &Paths, exe: &Path) -> Result<()> {
         Ok(line) => println!("Revoke this host on the bridge by running:\n    {line}"),
         Err(err) => eprintln!("{err:#}\nRevoke this host on the bridge by running: uv run ctl revoke <host>"),
     }
+    // `--finish` refuses what this refuses, but only its log would say why.
+    make_dir(&paths.config_dir, PUBLIC_DIR)?;
     // Before the removal starts: over the tunnel it can cut the session before anything is printed after.
     println!("Its log will be {}.", removal_log(paths));
     // `--finish` takes the lock itself. An `install` that takes it first is removed with the rest.
