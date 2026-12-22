@@ -1,0 +1,4 @@
+[env]
+# Tests write executables and run them. With a second test running, a child it forks holds a file that is being written
+# until it execs, and on Linux running that file then fails with ETXTBSY.
+RUST_TEST_THREADS = "1"
