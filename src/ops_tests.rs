@@ -151,13 +151,14 @@ fn status_ends_with_the_last_ten_lines_of_frpc_log() {
     assert!(header.contains("frpc log (last 10 lines;"), "{text}");
 }
 
-/// The tail of a service that is not running is its last run's: `status` says so, and does not when it runs.
+/// Unless the service runs, frpc's lines are from an earlier run, which may not be the service's last: that one can
+/// fail before it starts frpc. `Unknown` is what systemd's wait before a restart reads as.
 #[test]
 fn status_says_when_the_log_tail_is_from_the_last_run() {
-    for state in [State::Stopped, State::Failed] {
+    for state in [State::Stopped, State::Failed, State::Unknown] {
         let text = status_with_log(state, 3);
         assert!(
-            text.contains("frpc log (last 10 lines, from the service's last run;"),
+            text.contains("frpc log (last 10 lines, from frpc's last run;"),
             "{text}"
         );
     }

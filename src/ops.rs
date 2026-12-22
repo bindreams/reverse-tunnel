@@ -267,10 +267,10 @@ pub fn status(manager: &dyn ServiceManager, paths: &Paths, out: &mut impl Write)
     )?;
 
     let settings = write_settings(paths, out);
-    let last_run = if matches!(state.state, State::Stopped | State::Failed) {
-        ", from the service's last run"
-    } else {
+    let last_run = if state.state == State::Running {
         ""
+    } else {
+        ", from frpc's last run"
     };
     write_log_tail(&paths.frpc_log(), "frpc log", logs::TAIL, last_run, "logs", out)?;
     let supervisor = paths.supervisor_log();
