@@ -8,6 +8,7 @@ use anyhow::{Context, Result, ensure};
 
 use crate::download::{STALL, SUMS_FILE, asset_name, download, host_target, resolve, verify_digest};
 use crate::files::{Perm, apply, remove_entry};
+use crate::install::refuse_while_uninstalling;
 use crate::output::writeln_best_effort;
 use crate::paths::Paths;
 
@@ -49,8 +50,10 @@ pub fn warn_if_kept(removed: Result<()>) {
 
 /// Runs `install` of the binary at `from`, or of the latest release's for this platform, checked against the
 /// release's `SHA256SUMS`. That `install` checks the new settings, replaces the binary and restarts the service, and
-/// ends the output. A line to `out` precedes each step of the release's download (see `fetch_release`).
+/// ends the output. A line to `out` precedes each step of the release's download (see `fetch_release`). Refuses while
+/// an uninstall is unfinished.
 pub fn upgrade(paths: &Paths, from: Option<&Path>, out: &mut impl Write) -> Result<()> {
+    refuse_while_uninstalling(paths)?;
     let Some(from) = from else {
         ensure!(
             paths.bin_dir.try_exists()?,

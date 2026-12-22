@@ -295,7 +295,9 @@ of them.
 
 `sudo reverse-tunnel uninstall` (on Windows, see below) prints the line to run in the bridge folder,
 `uv run ctl revoke <host>`, then removes everything, and prints "Removed." The removal continues if your session ends.
-Revoking does not cut the host's current connection; `ctl revoke` prints the command that does.
+Revoking does not cut the host's current connection; `ctl revoke` prints the command that does. A removal that has begun
+and did not finish leaves `install`, `start`, `restart` and `upgrade` refusing until `uninstall` has been run again to
+the end.
 
 **Windows**: `uninstall` also takes `%ProgramFiles%\reverse-tunnel` off the system `PATH`. `uninstall` refuses to run in
 a shell whose working directory is inside a folder it deletes: change to another directory first. A removal that cannot

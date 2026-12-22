@@ -966,6 +966,16 @@ fn a_failed_removal_logs_where_uninstall_says() {
     assert!(!failed.status.success(), "the removal should fail: {stderr}");
     let log = install::removal_log(&machine.paths);
     assert!(stderr.contains(&log), "{log} was not named as the log: {stderr}");
+    // The removal had begun, so `install` is refused, and names that log.
+    let refused = machine
+        .install_command(&join_code("tunnel.example.test"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        !refused.status.success() && said.contains("uninstall is in progress") && said.contains(&log),
+        "{said}"
+    );
     // The unit's own result, not systemd-run's text.
     #[cfg(target_os = "linux")]
     assert!(
@@ -1913,11 +1923,11 @@ fn a_removal_that_cannot_start_leaves_the_binary_in_place() {
 
     let stderr = String::from_utf8_lossy(&failed.stderr);
     assert!(!failed.status.success(), "the removal should not start: {stderr}");
-    assert!(stderr.contains("starting the removal failed"), "{stderr}");
+    assert!(stderr.contains("the removal may not have started"), "{stderr}");
     assert!(service::exe(&machine.paths).exists(), "the binary was moved: {stderr}");
-    // The advice is the one for an installed binary: the text between "to finish it" and the cause that follows it.
+    // The advice is the one for an installed binary: the text between "to try again" and the cause that follows it.
     let advice = stderr
-        .split("to finish it ")
+        .split("to try again ")
         .nth(1)
         .and_then(|rest| rest.split(": moving it aside failed (").next());
     assert_eq!(
@@ -1926,6 +1936,8 @@ fn a_removal_that_cannot_start_leaves_the_binary_in_place() {
         "{stderr}"
     );
     assert!(leftovers::images(&machine.paths).unwrap().is_empty());
+    // No removal has begun, so `install` is not refused.
+    machine.install(&join_code("tunnel.example.test"));
 }
 
 /// A process's working directory keeps that directory from being deleted, and the shell that started `uninstall` stays
