@@ -64,6 +64,8 @@ def docker_down(folder, build=False):
 @pytest.fixture
 def docker(tmp_path, monkeypatch):
     """A fake `docker`, alone on PATH: logs its arguments, prints $FAKE_STDOUT and $FAKE_STDERR, exits $FAKE_EXIT."""
+    if sys.platform == "win32":
+        pytest.skip("needs Unix: the fake docker is a /bin/sh script")
     exe = tmp_path / "bin" / "docker"
     exe.parent.mkdir()
     exe.write_text(
