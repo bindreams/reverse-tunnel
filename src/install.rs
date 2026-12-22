@@ -277,12 +277,12 @@ pub fn uninstall(paths: &Paths) -> Result<()> {
 fn hand_off(paths: &Paths, exe: &Path) -> Result<()> {
     // Waits for a removal that holds it: `spawn_finish` would clear that one's log or directory.
     let lock = lock(paths)?;
+    // Before `revoke_line` reads from it. `--finish` refuses what this refuses, but only its log would say why.
+    make_dir(&paths.config_dir, PUBLIC_DIR)?;
     match revoke_line(paths) {
         Ok(line) => println!("Revoke this host on the bridge by running:\n    {line}"),
         Err(err) => eprintln!("{err:#}\nRevoke this host on the bridge by running: uv run ctl revoke <host>"),
     }
-    // `--finish` refuses what this refuses, but only its log would say why.
-    make_dir(&paths.config_dir, PUBLIC_DIR)?;
     // Before the removal starts: over the tunnel it can cut the session before anything is printed after.
     println!("Its log will be {}.", removal_log(paths));
     // `--finish` takes the lock itself. An `install` that takes it first is removed with the rest.
