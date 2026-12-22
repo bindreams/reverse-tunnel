@@ -5,9 +5,7 @@
 
 use std::env;
 use std::fs;
-#[cfg(windows)]
-use std::io;
-use std::io::{BufRead, ErrorKind, Write};
+use std::io::{self, BufRead, ErrorKind, Write};
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -73,9 +71,10 @@ pub fn lock(paths: &Paths) -> Result<NamedLockGuard> {
         .with_context(|| format!("locking {}", paths.lock.display()))
 }
 
-/// Exists from the moment `uninstall --finish` begins to remove until only `config_dir`, the logs and, on Windows, the
-/// `PATH` entry are left. `install`, `restart`, `start` and `upgrade` refuse if it exists when they begin. Only
-/// `install` looks under the lock: the others do not guard against an `uninstall` run at the same time.
+/// Exists from before `uninstall --finish` removes anything until all that is left is `config_dir`, empty, the
+/// removal's log and, on Windows, the leftovers (see `leftovers`) and what else the removal's task deletes. `install`,
+/// `restart`, `start` and `upgrade` refuse if it exists when they begin. Only `install` looks under the lock: the
+/// others do not guard against an `uninstall` run at the same time.
 fn uninstalling_file(paths: &Paths) -> PathBuf {
     paths.config_dir.join("uninstalling")
 }
@@ -268,20 +267,20 @@ pub fn uninstall(paths: &Paths) -> Result<()> {
     let exe = env::current_exe()?;
     #[cfg(windows)]
     refuse_deleted_working_directory(paths, &env::current_dir()?)?;
-    hand_off(paths, &exe)
+    hand_off(paths, &exe, &mut io::stderr())
 }
 
 /// Says how to revoke this host, hands the removal to `uninstall --finish` (see `spawn_finish`) and waits for it. `exe`
-/// is this binary. An error from starting or waiting for the removal, or from its failure, says how to run `uninstall`
-/// again.
-fn hand_off(paths: &Paths, exe: &Path) -> Result<()> {
+/// is this binary. On macOS the warnings of a removal that succeeded go to `err` (see `show_log`). An error from
+/// starting or waiting for the removal, or from its failure, says how to run `uninstall` again.
+fn hand_off(paths: &Paths, exe: &Path, err: &mut impl Write) -> Result<()> {
     // Waits for a removal that holds it: `spawn_finish` would clear that one's log or directory.
     let lock = lock(paths)?;
     // Before `revoke_line` reads from it. `--finish` refuses what this refuses, but only its log would say why.
     make_dir(&paths.config_dir, PUBLIC_DIR)?;
     match revoke_line(paths) {
         Ok(line) => println!("Revoke this host on the bridge by running:\n    {line}"),
-        Err(err) => eprintln!("{err:#}\nRevoke this host on the bridge by running: uv run ctl revoke <host>"),
+        Err(why) => eprintln!("{why:#}\nRevoke this host on the bridge by running: uv run ctl revoke <host>"),
     }
     // Before the removal starts: over the tunnel it can cut the session before anything is printed after.
     println!("Its log will be {}.", removal_log(paths));
@@ -315,8 +314,53 @@ fn hand_off(paths: &Paths, exe: &Path) -> Result<()> {
             });
         }
     }
+    show_log(paths, err);
     output::println_best_effort("Removed.");
     Ok(())
+}
+
+/// After a removal that succeeded: prints its log, which holds its warnings, on `err`, and deletes the log if all of it
+/// was printed. No failure here fails `uninstall`. Assumes one `uninstall` at a time: a second one may lose its log to
+/// this, or to `delete_log_if_empty`.
+#[cfg(target_os = "macos")]
+fn show_log(paths: &Paths, err: &mut impl Write) {
+    let log = removal_log_file(paths);
+    let shown = match fs::read(&log) {
+        Ok(text) => {
+            if err.write_all(&text).and_then(|()| err.flush()).is_err() {
+                output::println_best_effort(&format!("The removal's warnings are in {}.", log.display()));
+                return;
+            }
+            remove_file(&log)
+        }
+        // Empty, so the removal deleted it (see `delete_log_if_empty`).
+        Err(why) if why.kind() == ErrorKind::NotFound => return,
+        Err(why) => Err(why).with_context(|| format!("reading {}", log.display())),
+    };
+    if let Err(why) = shown {
+        output::writeln_best_effort(err, &format!("{why:#}"));
+    }
+}
+
+/// Only the macOS removal leaves a log to show. On Linux it is in the journal, and on Windows the removal's task
+/// deletes it.
+#[cfg(not(target_os = "macos"))]
+fn show_log(_paths: &Paths, _err: &mut impl Write) {}
+
+/// Deletes the log of a removal that succeeded if nothing is in it, since `uninstall` may have ended with its session.
+/// A log with warnings is left for `uninstall`, or else for the operator. A failure is a warning in that log.
+#[cfg(target_os = "macos")]
+fn delete_log_if_empty(paths: &Paths) {
+    let log = removal_log_file(paths);
+    let deleted = match fs::metadata(&log) {
+        Ok(entry) if entry.len() == 0 => remove_file(&log),
+        Ok(_) => return,
+        Err(err) if err.kind() == ErrorKind::NotFound => return,
+        Err(err) => Err(err).with_context(|| format!("reading {}", log.display())),
+    };
+    if let Err(err) = deleted {
+        output::eprintln_best_effort(&format!("{err:#}"));
+    }
 }
 
 /// The context of an error from starting the removal; `rerun` says how to run `uninstall` again.
@@ -333,16 +377,17 @@ pub fn removal_log(_paths: &Paths) -> String {
         .to_string()
 }
 
-/// Where the removal's output is, for the operator: a file, which the removal deletes when it succeeds.
+/// Where the removal's output is, for the operator: a file, which is deleted once the removal has succeeded, on macOS
+/// only if its warnings were printed.
 #[cfg(not(target_os = "linux"))]
 pub fn removal_log(paths: &Paths) -> String {
     removal_log_file(paths).display().to_string()
 }
 
-/// The file the removal's output goes to: in `logs/`.
+/// The file the removal's output goes to: outside `logs/`, which the removal deletes and the service account can write.
 #[cfg(target_os = "macos")]
 pub fn removal_log_file(paths: &Paths) -> PathBuf {
-    paths.log_dir.join("uninstall.log")
+    paths.log_dir.with_file_name("reverse-tunnel-uninstall.log")
 }
 
 /// The file the removal's output goes to: in `removal_dir`.
@@ -539,14 +584,12 @@ fn spawn_finish(exe: &Path, paths: &Paths) -> Result<Removal> {
 }
 
 /// macOS: a process group of its own, which the session's hangup does not reach, and which launchd leaves alone. It
-/// inherits the log, which is opened here, by root without following a link: `logs/` belongs to the service account,
-/// which may have left anything in it.
+/// inherits the log, which replaces an earlier one and is opened here, by root, without following a link.
 #[cfg(target_os = "macos")]
 fn spawn_finish(exe: &Path, paths: &Paths) -> Result<Removal> {
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
 
-    make_dir(&paths.log_dir, PUBLIC_DIR)?;
     let path = removal_log_file(paths);
     remove_entry(&path)?;
     let log = open_file(&path, PUBLIC_FILE, true)?;
@@ -705,21 +748,23 @@ pub fn finish_uninstall(paths: &Paths) -> Result<()> {
     // goetia's `uninstall` returns before the service's processes end (see `processes`).
     #[cfg(windows)]
     processes::wait_until_none_runs_as_the_service()?;
-    // The order leaves no gap where something is wrong, or where the reason is lost: the tokens go before the account,
-    // so they never belong to a freed gid; the link goes before the binary, so it never dangles; the marker stays
-    // until the rest of `config_dir` is gone, since `install` is refused while it exists; and `logs/` is last, so that
-    // a failure above is still in the log.
+    // The order leaves no gap where something is wrong: the tokens go before the account,
+    // so they never belong to a freed gid; the link goes before the binary, so it never dangles; the `PATH` entry goes
+    // after the binary, since the rerun that a failure advises is run by name while the binary is there, and the `PATH`
+    // finds it; and the marker goes last, with `config_dir`, which holds it, since `install`, `start`, `restart` and
+    // `upgrade` are refused while it exists.
     remove_entry(&paths.secrets_dir)?;
     account::remove(service::ACCOUNT)?;
     #[cfg(unix)]
     remove_link(paths)?;
-    remove_files(paths).with_context(|| rerun_uninstall(paths))?;
-    // Last: until then the rerun that a failure advises is run by name, and the `PATH` finds it.
+    remove_bin_dir(paths).with_context(|| rerun_uninstall(paths))?;
     #[cfg(windows)]
-    {
-        system_path::remove(&paths.bin_dir)?;
-        delete_leftover_images_at_reboot(paths);
-    }
+    system_path::remove(&paths.bin_dir).with_context(|| rerun_uninstall(paths))?;
+    remove_logs_and_config(paths).with_context(|| rerun_uninstall(paths))?;
+    #[cfg(windows)]
+    delete_leftover_images_at_reboot(paths);
+    #[cfg(target_os = "macos")]
+    delete_log_if_empty(paths);
     Ok(())
 }
 
@@ -890,14 +935,17 @@ fn say_kept(kept: Vec<anyhow::Error>) {
     }
 }
 
-/// Removes the bin dir, the config dir's contents, the marker, the config dir and, last, the logs. On Windows what in
-/// the bin dir cannot be deleted is moved aside (see `delete_or_move_aside`).
-fn remove_files(paths: &Paths) -> Result<()> {
+/// Removes the bin dir. On Windows what in it cannot be deleted is moved aside (see `delete_or_move_aside`).
+fn remove_bin_dir(paths: &Paths) -> Result<()> {
     #[cfg(windows)]
-    let bin_dir = remove_saying_what_it_moved_aside(&paths.bin_dir, leftovers::dir(paths)?);
+    return remove_saying_what_it_moved_aside(&paths.bin_dir, leftovers::dir(paths)?);
     #[cfg(not(windows))]
-    let bin_dir = remove_entry(&paths.bin_dir);
-    bin_dir?;
+    remove_entry(&paths.bin_dir)
+}
+
+/// Removes the logs, the config dir's contents, the marker and, last, the config dir.
+fn remove_logs_and_config(paths: &Paths) -> Result<()> {
+    remove_entry(&paths.log_dir)?;
     let marker = uninstalling_file(paths);
     match fs::read_dir(&paths.config_dir) {
         Ok(entries) => {
@@ -912,8 +960,7 @@ fn remove_files(paths: &Paths) -> Result<()> {
         Err(err) => return Err(err).with_context(|| format!("reading {}", paths.config_dir.display())),
     }
     remove_entry(&marker)?;
-    remove_entry(&paths.config_dir)?;
-    remove_entry(&paths.log_dir)
+    remove_entry(&paths.config_dir)
 }
 
 /// Registers the service without starting it. Whether it was created or changed.
