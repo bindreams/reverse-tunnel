@@ -1549,6 +1549,11 @@ fn install_refuses_a_data_directory_someone_else_made() {
         0,
         "install wrote into it"
     );
+    // `uninstall` refuses it too, on the terminal and not only in the removal's log.
+    let refused = Command::new(BIN).arg("uninstall").output().unwrap();
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success() && stderr.contains("delete it"), "{stderr}");
+    fs::remove_dir(&machine.paths.config_dir).unwrap();
 }
 
 #[test]
