@@ -12,6 +12,7 @@ use std::thread;
 use anyhow::Result;
 use reverse_tunnel::download::Tools;
 use reverse_tunnel::paths::Paths;
+use reverse_tunnel::report::report;
 use reverse_tunnel::supervisor::{run, run_with};
 use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -75,11 +76,14 @@ impl Host {
         fs::read_to_string(self.paths.log_dir.join(name)).unwrap()
     }
 
-    /// Fails `run` with `expected` in its error before the stub starts.
+    /// Asserts that `run` fails before the stub starts, with `expected` in its error and the error in supervisor.log.
     pub fn assert_refused(&self, expected: &str) {
-        let err = format!("{:#}", self.run(false).unwrap_err());
+        let err = report(&self.run(false).unwrap_err());
         assert!(err.contains(expected), "{err}");
         assert!(!self.record().exists(), "frpc started");
+        let path = self.paths.supervisor_log();
+        let log = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(log.contains(&err), "{err:?} is not in supervisor.log: {log:?}");
     }
 }
 
