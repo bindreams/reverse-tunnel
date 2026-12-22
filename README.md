@@ -16,7 +16,7 @@ host.
 On RHEL and Fedora, `sudo` does not look in `/usr/local/bin`, so `sudo reverse-tunnel` is "command not found": there,
 write `sudo /usr/local/bin/reverse-tunnel` wherever this README says `sudo reverse-tunnel`.
 
-**Linux** (with systemd) and **macOS** 13 or later: download the binary for your system, then install.
+**Linux** (kernel 5.6 or later, with systemd) and **macOS** 14.4 or later: download the binary for your system, then install.
 
 ```sh
 # Linux, x86_64 or aarch64
@@ -99,6 +99,10 @@ page](https://github.com/bindreams/reverse-tunnel/releases), then delete the pie
 `secrets`, `logs`) to the ones `install` gives, so a hand edit of them does not outlast either. A deny ACE or a protected
 DACL you put by hand on a file inside `logs\` is not reset, and the service then fails to open it: delete the file and
 the service makes it again.
+
+On Windows 10 before version 1709 and Windows Server before 2019, `install` and `upgrade` can fail with "access denied"
+while another program, such as an antivirus scanner, has one of reverse-tunnel's files open: run the command again once
+that program has closed it.
 
 ```powershell
 Invoke-WebRequest -Uri https://github.com/bindreams/reverse-tunnel/releases/latest/download/reverse-tunnel-x86_64-pc-windows-msvc.exe -OutFile reverse-tunnel.exe
