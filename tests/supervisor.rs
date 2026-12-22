@@ -322,3 +322,21 @@ async fn a_failed_connection_is_logged_and_does_not_stop_run() {
     assert!(err.contains("frpc exited"), "{err}");
     assert!(host.log(LOG_SUPERVISOR).contains(&format!("127.0.0.1:{dead}")));
 }
+
+#[tokio::test]
+async fn a_dropped_websocket_leaves_one_line_that_gives_its_cause_once() {
+    let (port, received) = backend(Vec::new()).await;
+    let (_held, dead) = refused_port();
+    let live = Live::start(&tcp_services(port, dead)).await;
+
+    // The TCP connection ends without a WebSocket close, as when the client is killed.
+    drop(live.connect("ssh.testhost.tunnel.example").await.unwrap());
+    // The supervisor closes the backend's stream and writes the line without yielding in between, so `run` cannot end
+    // before the line is there.
+    received.await.unwrap();
+    let (host, _) = live.stop().await;
+    let log = host.log(LOG_SUPERVISOR);
+    let lines: Vec<&str> = log.lines().filter(|line| line.contains("WebSocket connection from")).collect();
+    assert_eq!(lines.len(), 1, "{log}");
+    assert_eq!(lines[0].matches("without closing handshake").count(), 1, "{log}");
+}
