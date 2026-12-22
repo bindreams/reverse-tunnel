@@ -213,10 +213,8 @@ fn status_says_when_the_log_cannot_be_read() {
     assert!(!text.contains("frpc log (last"), "{text}");
 }
 
-/// A host whose installed binary is a copy of `stub-frpc` in its `check` mode (`testbin/stub_frpc.rs`), which stands
-/// for what `run --check` does and passes only given `--check`, the spec's environment and `/`, with a running service
-/// and the restart marker; the check runs as the current user, which stands for the service account. `outcome` is the
-/// stub's `pass` or `fail`.
+/// A host with a running service, the restart marker and `test_stub::copy_checking` as its installed binary. The check
+/// runs as the current user, which stands for the service account.
 #[cfg(unix)]
 fn host_checked_by_stub(outcome: &str) -> (TempDir, Paths, Fake) {
     let (dir, paths) = host();

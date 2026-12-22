@@ -16,7 +16,7 @@ fn built() -> PathBuf {
         .unwrap_or_else(|| panic!("no stub-frpc above {exe:?}: run `cargo test`, which builds the `stub-frpc` binary"))
 }
 
-/// Copies the stub to `to` and puts it in its `check` mode: run from `paths.bin_dir`, as `to` or a staged copy, its
+/// Copies the stub to `to`. A copy in `paths.bin_dir` (`to` itself or a staged one) is in `check` mode: its
 /// `run --check` demands the service's environment and ends in `outcome`, `pass` or `fail`. A passing check creates
 /// `expected-env.ran` there.
 pub fn copy_checking(paths: &Paths, to: &Path, outcome: &str) {

@@ -656,7 +656,7 @@ fn restart_failure_is_reported_with_a_marker_that_cannot_be_written_back() {
     );
 }
 
-/// The binary being installed, outside `bin/`: a copy of `stub-frpc` whose `run --check` ends in `outcome`.
+/// The binary being installed: a copy of `stub-frpc` whose `run --check` ends in `outcome`.
 fn new_binary(machine: &Machine, outcome: &str) -> PathBuf {
     let new = machine.dir.path().join("new-reverse-tunnel");
     crate::test_stub::copy_checking(&machine.paths, &new, outcome);
