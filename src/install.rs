@@ -412,10 +412,11 @@ enum WaitOutcome {
     LeftBehind(String),
 }
 
-/// A started `uninstall --finish`: the transient unit it runs in.
+/// A started `uninstall --finish`: the transient unit it runs in, and the folder it deletes last.
 #[cfg(target_os = "linux")]
 struct Removal {
     unit: String,
+    config_dir: PathBuf,
 }
 
 /// The value of `key` in `systemctl show` output.
@@ -431,8 +432,9 @@ fn property<'a>(shown: &'a str, key: &str) -> Result<&'a str> {
 impl Removal {
     /// Waits for the removal's unit to end, then resets the failed units of removals, this one's among them.
     ///
-    /// A removal that failed and that the operator resets (`systemctl reset-failed`) before this has seen it reads as
-    /// ended. This is a stated limit: running `uninstall` again finishes the removal.
+    /// systemd does not say of every removal that was cut short that it failed: it counts an end by SIGTERM (`systemctl
+    /// stop`, `kill`) as clean, and forgets a failed unit that the operator resets. So a removal has ended only if
+    /// `config_dir`, which it deletes last, is gone.
     fn wait(self) -> Result<WaitOutcome> {
         let show = [
             "systemctl",
@@ -452,7 +454,14 @@ impl Removal {
                 ));
             }
             if load == "not-found" || active == "inactive" {
-                break WaitOutcome::Ended;
+                break if self.config_dir.try_exists()? {
+                    WaitOutcome::Failed(format!(
+                        "the removal was stopped: {} is still there",
+                        self.config_dir.display()
+                    ))
+                } else {
+                    WaitOutcome::Ended
+                };
             }
             std::thread::sleep(std::time::Duration::from_millis(500));
         };
@@ -535,7 +544,7 @@ impl Removal {
 /// goetia's floor is 242. A service's output goes to the journal. Each run's unit has a name of its own, under a
 /// prefix that selects them all.
 #[cfg(target_os = "linux")]
-fn spawn_finish(exe: &Path, _paths: &Paths) -> Result<Removal> {
+fn spawn_finish(exe: &Path, paths: &Paths) -> Result<Removal> {
     use std::ffi::OsStr;
 
     let unit = format!("reverse-tunnel-uninstall-{}", hex_of_random_bytes::<16>()?);
@@ -545,15 +554,15 @@ fn spawn_finish(exe: &Path, _paths: &Paths) -> Result<Removal> {
         OsStr::new(&unit_arg),
         OsStr::new("-p"),
         OsStr::new("Type=exec"),
-        // systemd counts an exit by SIGTERM as clean, so a removal stopped halfway would read as one that ended.
-        OsStr::new("-p"),
-        OsStr::new("KillSignal=SIGKILL"),
         OsStr::new("--"),
         exe.as_os_str(),
         OsStr::new("uninstall"),
         OsStr::new("--finish"),
     ])?;
-    Ok(Removal { unit })
+    Ok(Removal {
+        unit,
+        config_dir: paths.config_dir.clone(),
+    })
 }
 
 /// Windows: a one-time scheduled task run by SYSTEM, since an OpenSSH session ends everything it started, and no job
