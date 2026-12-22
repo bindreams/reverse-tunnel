@@ -1,0 +1,4 @@
+[env]
+# One test at a time: until it execs, a child forked by one test holds another's write descriptor on an executable, and
+# running that executable then fails with ETXTBSY (Linux).
+RUST_TEST_THREADS = "1"
