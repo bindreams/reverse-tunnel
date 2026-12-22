@@ -443,15 +443,23 @@ def test_template_gives_up_on_an_unreachable_bridge(stack, registered):
 
 
 def test_status_and_list_show_the_host_connected(stack, registered, other):
-    """Observability end to end: `logs`, `status`'s log tail, and `ctl list`."""
+    """Observability end to end: `logs`, `status`'s log tails, and `ctl list`."""
     login = "login to server success"
     wait_until(lambda: login in run(INSTALLED, "logs").stdout[stack.started_at :])
+    # A line of its own: nothing may have failed yet, and an empty tail is in any output.
+    marker = "marker from the test\n"
+    run("sudo", "tee", "-a", "/var/log/reverse-tunnel/supervisor.log", input=marker)
     status = run(INSTALLED, "status").stdout
-    header, found, tail = status.partition("`reverse-tunnel logs` shows it all):\n")
+    assert status.startswith("reverse-tunnel v"), status
+    header, found, rest = status.partition("`reverse-tunnel logs` shows it all):\n")
     assert found and header.endswith("frpc log (last 10 lines; "), status
-    assert tail.strip(), status
-    # What `status` printed is a run of lines of the log, which only grows.
+    supervisor = "supervisor log (last 3 lines; `reverse-tunnel logs --supervisor` shows it all):\n"
+    tail, found, supervisor_tail = rest.partition(supervisor)
+    assert found and tail.strip(), status
+    # What `status` printed of each log is a run of its lines, and the logs only grow.
     assert tail in run(INSTALLED, "logs").stdout, status
+    shown = run(INSTALLED, "logs", "--supervisor").stdout
+    assert marker in supervisor_tail and supervisor_tail in shown, status
     online = rf"^presence {HOST} online since \d{{4}}-\d\d-\d\d \d\d:\d\d:\d\d UTC$"
     listing = wait_until(lambda: re.search(online, text := stack.ctl("list"), re.M) and text)
     # OTHER is registered, and no frpc runs for it.
