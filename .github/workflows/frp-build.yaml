@@ -51,24 +51,10 @@ jobs:
         shell: bash
         run: bash scripts/build-frp.sh --pins | tee -a "$GITHUB_OUTPUT"
 
-      # A target of the script that has no runner here fails the job. macos-26-intel is GitHub's Intel macOS runner.
-      - name: Make the check matrix from the script's targets
+      - name: Read the targets from the script
         id: matrix
         shell: bash
-        run: |
-          set -euo pipefail
-          targets="$(bash scripts/build-frp.sh --targets)"
-          matrix="$(jq -c '
-              {
-                  linux_amd64: "ubuntu-latest",
-                  linux_arm64: "ubuntu-24.04-arm",
-                  darwin_amd64: "macos-26-intel",
-                  darwin_arm64: "macos-latest",
-                  windows_amd64: "windows-latest"
-              } as $runners
-              | {include: map({target: ., runner: ($runners[.] // error("no runner for \(.)"))})}
-          ' <<<"$targets")"
-          echo "matrix=$matrix" | tee -a "$GITHUB_OUTPUT"
+        run: echo "matrix=$(bash scripts/build-frp.sh --matrix)" | tee -a "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

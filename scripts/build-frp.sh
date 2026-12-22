@@ -2,8 +2,8 @@
 # Builds frp from the Go module proxy with the pinned Go and packs it in upstream's archive layout.
 #
 # Usage: build-frp.sh <out-dir>
-#        build-frp.sh --pins     prints frp_version, go_version and frp_sum as name=value lines, and nothing else
-#        build-frp.sh --targets  prints the targets as a JSON array of <os>_<arch> strings; needs jq
+#        build-frp.sh --pins    prints frp_version, go_version and frp_sum as name=value lines, and nothing else
+#        build-frp.sh --matrix  prints the targets as a GitHub Actions matrix (JSON); needs jq
 # Writes one archive per target, each with frp's LICENSE (Apache-2.0 asks for it), and SHA256SUMS (archives only) into
 # <out-dir>. Needs the pinned Go, bash 4.4+, GNU tar, gzip, zip and sha256sum. Fails if the module's sum is not the pinned one.
 # Go gets its own GOPATH and caches in a temporary directory, so every run downloads and builds from scratch. Settings
@@ -22,13 +22,13 @@ go_version=1.27.4
 # their hashes against the checksum database.
 frp_sum='h1:ZxKvRjQO19Y6XAVGJh3kYHQ6Jp9LDoPhUEtSN79Txk4='
 
-# <os> <arch> <tools...>
+# <os> <arch> <runner that checks it> <tools...>. macos-26-intel is GitHub's Intel macOS runner.
 targets=(
-    "linux amd64 frpc frps"
-    "linux arm64 frpc frps"
-    "darwin amd64 frpc"
-    "darwin arm64 frpc"
-    "windows amd64 frpc"
+    "linux amd64 ubuntu-latest frpc frps"
+    "linux arm64 ubuntu-24.04-arm frpc frps"
+    "darwin amd64 macos-26-intel frpc"
+    "darwin arm64 macos-latest frpc"
+    "windows amd64 windows-latest frpc"
 )
 
 check_go() {
@@ -73,15 +73,16 @@ build() {
 
 main() {
     if [[ $# -ne 1 ]]; then
-        echo "usage: $0 <out-dir> | --pins | --targets" >&2
+        echo "usage: $0 <out-dir> | --pins | --matrix" >&2
         exit 2
     fi
     if [[ "$1" == --pins ]]; then
         printf '%s\n' "frp_version=$frp_version" "go_version=$go_version" "frp_sum=$frp_sum"
         return
     fi
-    if [[ "$1" == --targets ]]; then
-        printf '%s\n' "${targets[@]}" | jq -Rnc '[inputs | split(" ") | "\(.[0])_\(.[1])"]'
+    if [[ "$1" == --matrix ]]; then
+        printf '%s\n' "${targets[@]}" | jq -Rnc \
+            '{include: [inputs | split(" ") | {target: "\(.[0])_\(.[1])", runner: .[2]}]}'
         return
     fi
     mkdir -p "$1"
@@ -114,7 +115,7 @@ main() {
         local goos="${fields[0]}" goarch="${fields[1]}"
         local bins=()
         local tool
-        for tool in "${fields[@]:2}"; do
+        for tool in "${fields[@]:3}"; do
             local bin; bin="$(build "$goos" "$goarch" "$tool")"
             go version -m "$bin"
             bins+=("$bin")
