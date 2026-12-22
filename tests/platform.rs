@@ -1972,8 +1972,7 @@ fn uninstall_started_in_the_install_directory_refuses_before_changing_anything()
 #[ignore = "installs a real service; CI's platform job runs it"]
 #[cfg(windows)]
 fn the_removal_deletes_leftover_images_after_its_task_is_gone() {
-    let machine = Machine::begin();
-    fs::create_dir(&machine.paths.config_dir).unwrap();
+    let _machine = Machine::begin();
     let dir = tempfile::tempdir_in(r"C:\Users\Public").unwrap();
     let (copy, log) = (dir.path().join("reverse-tunnel.exe"), dir.path().join("uninstall.log"));
     fs::copy(BIN, &copy).unwrap();
