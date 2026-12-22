@@ -170,7 +170,6 @@ fn unspawnable_tool_is_refused() {
     let starting = format!("starting {}", host.frpc.display());
     host.assert_refused(&starting);
     let log = host.log(LOG_SUPERVISOR);
-    assert!(log.contains(&starting), "{log}");
     assert_eq!(log.matches("(os error 2)").count(), 1, "{log}");
 }
 

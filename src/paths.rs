@@ -53,6 +53,11 @@ impl Paths {
         self.log_dir.join(LOG_FRPC)
     }
 
+    /// The supervisor's own log, which `run` writes and `logs --supervisor` and `status` read.
+    pub fn supervisor_log(&self) -> PathBuf {
+        self.log_dir.join(LOG_SUPERVISOR)
+    }
+
     /// Paths for tests: fixed names under `root`, and no link.
     pub fn testing(root: impl AsRef<Path>) -> Paths {
         let root = root.as_ref();

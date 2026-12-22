@@ -44,11 +44,16 @@ fn status_shows_domain_and_fingerprint_not_token() {
 
     let text = status_text(&manager, &paths);
 
+    let version = concat!("reverse-tunnel v", env!("CARGO_PKG_VERSION"), "\nservice: ");
+    assert!(text.starts_with(version), "{text}");
     assert!(text.contains("tunnel.example.test"), "{text}");
     assert!(text.contains(FINGERPRINT), "{text}");
     assert!(text.contains("stopped"), "{text}");
     assert!(!text.contains("secret"), "{text}");
-    assert!(text.ends_with("frpc log: no log yet\n"), "{text}");
+    assert!(
+        text.ends_with("frpc log: no log yet\nsupervisor log: no log yet\n"),
+        "{text}"
+    );
 }
 
 const TOKEN_HASH: &str = "sha256:60e05bd1b195af2f94112fa7197a5c88289058840ce7c6df9693756bc6250f55";
@@ -117,10 +122,10 @@ fn status_says_when_the_hash_file_cannot_be_read() {
     assert!(text.contains(FINGERPRINT), "{text}");
 }
 
-/// The host's `status` with the service in `state`, after `make_log` has made what is at frpc's log's path.
-fn status_with(state: State, make_log: impl FnOnce(&Path)) -> String {
+/// The host's `status` with the service in `state`, after `make_logs` has made what is at the logs' paths.
+fn status_with(state: State, make_logs: impl FnOnce(&Paths)) -> String {
     let (_dir, paths) = host();
-    make_log(&paths.frpc_log());
+    make_logs(&paths);
     let manager = Fake::default();
     let spec = service::spec(&service::exe(&paths)).unwrap();
     manager.install(&spec, false).unwrap();
@@ -131,7 +136,7 @@ fn status_with(state: State, make_log: impl FnOnce(&Path)) -> String {
 /// The host's `status` with the service in `state` and `lines` lines in frpc's log.
 fn status_with_log(state: State, lines: usize) -> String {
     let log: String = (1..=lines).map(|n| format!("line {n}\n")).collect();
-    status_with(state, |path| fs::write(path, log).unwrap())
+    status_with(state, |paths| fs::write(paths.frpc_log(), log).unwrap())
 }
 
 /// The end of frpc's log, as it is, after the certificate lines: the last ten lines of twelve.
@@ -142,7 +147,7 @@ fn status_ends_with_the_last_ten_lines_of_frpc_log() {
     let (_, log) = text.split_once(FINGERPRINT).unwrap();
     let (header, shown) = log.split_once(":\n").unwrap();
     let expected: String = (3..=12).map(|n| format!("line {n}\n")).collect();
-    assert_eq!(shown, expected, "{text}");
+    assert_eq!(shown, expected + "supervisor log: no log yet\n", "{text}");
     assert!(header.contains("frpc log (last 10 lines;"), "{text}");
 }
 
@@ -163,27 +168,46 @@ fn status_says_when_the_log_tail_is_from_the_last_run() {
 /// A last line that frpc did not end with a newline still starts its own line after the tail.
 #[test]
 fn status_ends_a_last_line_that_has_no_newline() {
-    let text = status_with(State::Running, |path| fs::write(path, "one\ntwo").unwrap());
+    let text = status_with(State::Running, |paths| fs::write(paths.frpc_log(), "one\ntwo").unwrap());
 
-    assert!(text.ends_with(":\none\ntwo\n"), "{text}");
+    assert!(text.ends_with(":\none\ntwo\nsupervisor log: no log yet\n"), "{text}");
 }
 
 #[test]
 fn status_shows_the_header_alone_for_an_empty_log() {
-    let text = status_with(State::Running, |path| fs::write(path, "").unwrap());
+    let text = status_with(State::Running, |paths| fs::write(paths.frpc_log(), "").unwrap());
 
-    assert!(text.ends_with("shows it all):\n"), "{text}");
+    assert!(text.ends_with("shows it all):\nsupervisor log: no log yet\n"), "{text}");
 }
 
 /// A log that is there but cannot be read (here, a directory) is said so, and the rest of `status` is still shown.
 #[test]
-fn status_says_when_the_log_cannot_be_read() {
-    let text = status_with(State::Running, |path| fs::create_dir(path).unwrap());
+fn status_says_when_a_log_cannot_be_read() {
+    let text = status_with(State::Running, |paths| {
+        fs::create_dir(paths.frpc_log()).unwrap();
+        fs::create_dir(paths.log_dir.join("supervisor.log")).unwrap();
+    });
 
     let (_, tail) = text.split_once(FINGERPRINT).unwrap();
     let (_, said) = tail.split_once("frpc log: ").unwrap();
-    assert!(said.contains("frpc.log"), "{text}");
-    assert!(!text.contains("frpc log (last"), "{text}");
+    let (frpc, supervisor) = said.split_once("supervisor log: ").unwrap();
+    assert!(frpc.contains("frpc.log"), "{text}");
+    assert!(supervisor.contains("supervisor.log"), "{text}");
+    assert!(!text.contains("log (last"), "{text}");
+}
+
+/// Where the reason a `run` failed before it started frpc is: there is no log of frpc's then. The lines have their own
+/// time stamps and may be older than the service's last run, so the header does not say they are from it.
+#[test]
+fn status_ends_with_the_last_three_lines_of_supervisor_log() {
+    let text = status_with(State::Failed, |paths| {
+        fs::write(paths.log_dir.join("supervisor.log"), "one\ntwo\nthree\nfour\nfive\n").unwrap()
+    });
+
+    let expected = "\nfrpc log: no log yet\n\
+                    supervisor log (last 3 lines; `reverse-tunnel logs --supervisor` shows it all):\n\
+                    three\nfour\nfive\n";
+    assert!(text.ends_with(expected), "{text}");
 }
 
 /// A host with a running service, the restart marker and `test_stub::copy_checking` as its installed binary. The check

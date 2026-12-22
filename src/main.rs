@@ -71,11 +71,14 @@ enum Command {
     Stop,
     /// Checks config.yaml, then restarts the service to apply it; works over the tunnel. Needs root.
     Restart,
-    /// Shows the service's state, this host's name and token hash (what `ctl add` takes), the bridge, and the end of
-    /// frpc's log.
+    /// Shows this binary's version, the service's state, this host's name and token hash (what `ctl add` takes), the
+    /// bridge, and the ends of frpc's log and the supervisor's.
     Status,
-    /// Shows frpc's log, which every local account may read.
+    /// Shows frpc's log, or the supervisor's; every local account may read both.
     Logs {
+        /// Show supervisor.log, the service's own log, instead of frpc's.
+        #[arg(long)]
+        supervisor: bool,
         /// Show only the last N lines.
         #[arg(short = 'n', long = "lines", value_name = "N")]
         lines: Option<usize>,
@@ -143,8 +146,17 @@ fn run() -> Result<ExitCode> {
             ops::status(&*service::manager(&paths)?, &paths, &mut io::stdout().lock())?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::Logs { lines, follow } => {
-            logs::show(&paths.frpc_log(), lines, follow, &mut io::stdout().lock())?;
+        Command::Logs {
+            supervisor,
+            lines,
+            follow,
+        } => {
+            let log = if supervisor {
+                paths.supervisor_log()
+            } else {
+                paths.frpc_log()
+            };
+            logs::show(&log, lines, follow, &mut io::stdout().lock())?;
             Ok(ExitCode::SUCCESS)
         }
     }

@@ -1,5 +1,6 @@
-//! frpc's log, which `logs` prints and follows and `status` ends with. Every local account may read it: nothing secret
-//! is in it, because frpc.toml holds the tokens as environment placeholders.
+//! frpc's log and the supervisor's, which `logs` prints and follows and `status` ends with. Every local account may
+//! read them: nothing secret is in them, because frpc.toml holds the tokens as environment placeholders, and the
+//! supervisor logs no token.
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom, Write};

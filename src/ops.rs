@@ -1,4 +1,4 @@
-//! `start`, `stop`, `restart` and `status`: the service through goetia, and the files in `config_dir` and frpc's log,
+//! `start`, `stop`, `restart` and `status`: the service through goetia, and the files in `config_dir` and the logs,
 //! which every local user may read. Nothing here reads `secrets_dir`.
 
 use std::fs;
@@ -238,8 +238,12 @@ pub fn restart(manager: &dyn ServiceManager, id: &Id) -> Result<RestartOutcome> 
     }
 }
 
-/// Never prints a token, only the hash of the host's (see `recorded_hash`): the log it ends with holds none.
+/// How much of supervisor.log `status` shows.
+const SUPERVISOR_TAIL: usize = 3;
+
+/// Never prints a token, only the hash of the host's (see `recorded_hash`): the logs it ends with hold none.
 pub fn status(manager: &dyn ServiceManager, paths: &Paths, out: &mut impl Write) -> Result<()> {
+    writeln!(out, "reverse-tunnel v{}", env!("CARGO_PKG_VERSION"))?;
     let state = manager.status(&service::id())?;
     let word = match state.state {
         State::Running => "running",
@@ -274,7 +278,21 @@ pub fn status(manager: &dyn ServiceManager, paths: &Paths, out: &mut impl Write)
     for fingerprint in fingerprints(&pem).with_context(|| format!("in {}", pem_path.display()))? {
         writeln!(out, "certificate: SHA-256 {fingerprint}")?;
     }
-    write_log_tail(&paths.frpc_log(), state.state, out)
+    let last_run = if matches!(state.state, State::Stopped | State::Failed) {
+        ", from the service's last run"
+    } else {
+        ""
+    };
+    write_log_tail(&paths.frpc_log(), "frpc log", logs::TAIL, last_run, "logs", out)?;
+    let supervisor = paths.supervisor_log();
+    write_log_tail(
+        &supervisor,
+        "supervisor log",
+        SUPERVISOR_TAIL,
+        "",
+        "logs --supervisor",
+        out,
+    )
 }
 
 /// The host token's hash that `install` recorded, which `ctl add` takes with the host's name, or `None` if absent (an
@@ -288,38 +306,33 @@ fn recorded_hash(paths: &Paths) -> Result<Option<String>> {
     }
 }
 
-/// The last `logs::TAIL` lines of frpc's log under a header, as they are; a service that is not running says they are
-/// from its last run. A log that is not there, or not readable, is said so: `status` still has the rest to show.
-fn write_log_tail(log: &Path, state: State, out: &mut impl Write) -> Result<()> {
-    match read_tail(log) {
+/// The last `lines` lines of `log`, as they are, under a header that calls it `name`, qualifies the lines with `when`
+/// and names the `command` that shows the whole log. A log that is not there, or not readable, is said so: `status`
+/// still has the rest to show.
+fn write_log_tail(log: &Path, name: &str, lines: usize, when: &str, command: &str, out: &mut impl Write) -> Result<()> {
+    match read_tail(log, lines) {
         Ok(Some(tail)) => {
-            let when = if matches!(state, State::Stopped | State::Failed) {
-                ", from the service's last run"
-            } else {
-                ""
-            };
             writeln!(
                 out,
-                "frpc log (last {} lines{when}; `reverse-tunnel logs` shows it all):",
-                logs::TAIL
+                "{name} (last {lines} lines{when}; `reverse-tunnel {command}` shows it all):"
             )?;
             out.write_all(&tail)?;
             if !tail.is_empty() && !tail.ends_with(b"\n") {
                 writeln!(out)?;
             }
         }
-        Ok(None) => writeln!(out, "frpc log: no log yet")?,
-        Err(err) => writeln!(out, "frpc log: {err:#}")?,
+        Ok(None) => writeln!(out, "{name}: no log yet")?,
+        Err(err) => writeln!(out, "{name}: {err:#}")?,
     }
     Ok(())
 }
 
-fn read_tail(log: &Path) -> Result<Option<Vec<u8>>> {
+fn read_tail(log: &Path, lines: usize) -> Result<Option<Vec<u8>>> {
     let Some(mut file) = logs::open(log)? else {
         return Ok(None);
     };
     let mut tail = Vec::new();
-    logs::tail(&mut file, logs::TAIL, &mut tail).with_context(|| format!("reading {}", log.display()))?;
+    logs::tail(&mut file, lines, &mut tail).with_context(|| format!("reading {}", log.display()))?;
     Ok(Some(tail))
 }
 
