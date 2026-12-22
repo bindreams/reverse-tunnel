@@ -97,8 +97,8 @@ fn status_says_when_the_hash_is_not_recorded_yet() {
     );
 }
 
-/// A hash file that is there but cannot be read (here, a directory) is said so on the `hash:` line, as the log's is, and
-/// the rest of `status` is still shown.
+/// A hash file that is there but cannot be read (here, a directory) is said so on the `hash:` line, as the log's is,
+/// and the rest of `status` is still shown.
 #[test]
 fn status_says_when_the_hash_file_cannot_be_read() {
     let (_dir, paths) = host();
@@ -130,14 +130,7 @@ fn status_with(state: State, make_log: impl FnOnce(&Path)) -> String {
 
 /// The host's `status` with the service in `state` and `lines` lines in frpc's log.
 fn status_with_log(state: State, lines: usize) -> String {
-    let log: String = (1..=lines)
-        .map(|n| {
-            format!(
-                "line {n}
-"
-            )
-        })
-        .collect();
+    let log: String = (1..=lines).map(|n| format!("line {n}\n")).collect();
     status_with(state, |path| fs::write(path, log).unwrap())
 }
 
@@ -170,36 +163,16 @@ fn status_says_when_the_log_tail_is_from_the_last_run() {
 /// A last line that frpc did not end with a newline still starts its own line after the tail.
 #[test]
 fn status_ends_a_last_line_that_has_no_newline() {
-    let text = status_with(State::Running, |path| {
-        fs::write(
-            path, "one
-two",
-        )
-        .unwrap()
-    });
+    let text = status_with(State::Running, |path| fs::write(path, "one\ntwo").unwrap());
 
-    assert!(
-        text.ends_with(
-            ":
-one
-two
-"
-        ),
-        "{text}"
-    );
+    assert!(text.ends_with(":\none\ntwo\n"), "{text}");
 }
 
 #[test]
 fn status_shows_the_header_alone_for_an_empty_log() {
     let text = status_with(State::Running, |path| fs::write(path, "").unwrap());
 
-    assert!(
-        text.ends_with(
-            "shows it all):
-"
-        ),
-        "{text}"
-    );
+    assert!(text.ends_with("shows it all):\n"), "{text}");
 }
 
 /// A log that is there but cannot be read (here, a directory) is said so, and the rest of `status` is still shown.

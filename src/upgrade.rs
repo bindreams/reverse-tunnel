@@ -14,8 +14,8 @@ use crate::paths::Paths;
 
 const RELEASES: &str = "https://github.com/bindreams/reverse-tunnel/releases";
 
-/// What the name of a staged file in the bin dir starts with: a download that `upgrade` runs `install` from, or the copy
-/// `install` checks. `install` sweeps the ones left behind.
+/// What the name of a staged file in the bin dir starts with: a download that `upgrade` runs `install` from, or the
+/// copy `install` checks. `install` sweeps the ones left behind.
 pub const STAGED: &str = "upgrade-";
 
 /// Writes `binary` to a new executable `upgrade-<random>` in the bin dir and returns its path. The caller removes it

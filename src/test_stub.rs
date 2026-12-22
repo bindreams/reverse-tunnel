@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use crate::paths::Paths;
 use crate::service;
 
-/// Where cargo put the stub, which it builds for `cargo test` and not for `cargo test --lib`: the nearest ancestor of the
-/// test executable that holds it. A test executable is in `deps/` or, since cargo 1.100, in `build/<package>/<hash>/out/`.
+/// Where cargo put the stub, which it builds for `cargo test` and not for `cargo test --lib`: the nearest ancestor of
+/// the test executable that holds it. A test executable is in `deps/` or, since cargo 1.100, in
+/// `build/<package>/<hash>/out/`.
 fn built() -> PathBuf {
     let exe = std::env::current_exe().unwrap();
     exe.ancestors()

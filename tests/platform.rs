@@ -279,8 +279,8 @@ impl Machine {
         config
     }
 
-    /// Has `config.yaml` hold what no binary accepts. Returns its path. (On Windows the check runs as the caller; a file
-    /// only the service account cannot read is caught by its ACL, see
+    /// Has `config.yaml` hold what no binary accepts. Returns its path. (On Windows the check runs as the caller; a
+    /// file only the service account cannot read is caught by its ACL, see
     /// `restart_refuses_a_config_the_service_account_cannot_read`.)
     #[cfg(windows)]
     fn break_config(&self) -> PathBuf {
@@ -785,9 +785,7 @@ impl EtcFile {
         Self::write(
             "/etc/systemd/logind.conf.d/zz-reverse-tunnel-test.conf",
             0o644,
-            "[Login]
-KillUserProcesses=yes
-",
+            "[Login]\nKillUserProcesses=yes\n",
             Some("systemd-logind"),
         )
     }
@@ -797,10 +795,7 @@ KillUserProcesses=yes
         Self::write(
             "/etc/sudoers.d/zz-reverse-tunnel-test",
             0o440,
-            &format!(
-                "{PROBE} ALL=(root) NOPASSWD: ALL
-"
-            ),
+            &format!("{PROBE} ALL=(root) NOPASSWD: ALL\n"),
             None,
         )
     }
@@ -1566,8 +1561,8 @@ fn install_removes_a_stray_ace_from_secrets() {
     let everyone = windows::sid("S-1-1-0");
     let code = join_code("tunnel.example.test");
     machine.install(&code);
-    // An Administrator's hand edit: Everyone may read the tokens, and the service may not read `config.yaml` (not Everyone:
-    // the check of the installed binary runs as the caller, whom that would stop).
+    // An Administrator's hand edit: Everyone may read the tokens, and the service may not read `config.yaml` (not
+    // Everyone: the check of the installed binary runs as the caller, whom that would stop).
     let service = reverse_tunnel::account::ensure(service::ACCOUNT).unwrap().sid();
     let config = machine.paths.config_file();
     reverse_tunnel::security::Descriptor::parse(&format!("D:P(D;;FA;;;{service})(A;;FA;;;SY)(A;;FA;;;BA)"))
@@ -1971,8 +1966,8 @@ fn uninstall_started_in_the_install_directory_refuses_before_changing_anything()
     assert!(service::exe(&machine.paths).exists(), "the binary was moved");
 }
 
-/// The removal's last step, after its task has deleted itself, deletes the leftover images, however long something holds
-/// one and whatever their attributes, as `uninstall`'s own waiter does until it has seen the task gone.
+/// The removal's last step, after its task has deleted itself, deletes the leftover images, however long something
+/// holds one and whatever their attributes, as `uninstall`'s own waiter does until it has seen the task gone.
 #[test]
 #[ignore = "installs a real service; CI's platform job runs it"]
 #[cfg(windows)]
