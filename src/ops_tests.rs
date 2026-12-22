@@ -221,21 +221,7 @@ fn status_says_when_the_log_cannot_be_read() {
 fn host_checked_by_stub(outcome: &str) -> (TempDir, Paths, Fake) {
     let (dir, paths) = host();
     fs::create_dir(&paths.bin_dir).unwrap();
-    let exe = service::exe(&paths);
-    crate::test_stub::copy_to(&exe);
-    let env: String = service::spec(&service::exe(&paths))
-        .unwrap()
-        .env
-        .iter()
-        .map(|(name, value)| format!("{name}={value}\n"))
-        .collect();
-    let env_file = paths.bin_dir.join("expected-env");
-    fs::write(&env_file, env).unwrap();
-    fs::write(
-        exe.with_extension("mode"),
-        format!("check {outcome} {}", env_file.display()),
-    )
-    .unwrap();
+    crate::test_stub::copy_checking(&paths, &service::exe(&paths), outcome);
     let manager = Fake::default();
     let spec = service::spec(&service::exe(&paths)).unwrap();
     manager.install(&spec, false).unwrap();
