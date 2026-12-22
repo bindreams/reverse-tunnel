@@ -16,9 +16,7 @@ from ctl.registry import (
     write_hosts,
 )
 
-needs_unix = pytest.mark.skipif(
-    sys.platform == "win32", reason="needs Unix: fcntl.flock, file modes, or atomic_write renaming its open file"
-)
+needs_unix = pytest.mark.skipif(sys.platform == "win32", reason="needs Unix: file locks, file modes and atomic_write")
 
 T = "t.test"
 MOVIES = "movies.yourdomain.tld"
@@ -155,10 +153,9 @@ def test_missing_registry_raises_file_not_found(tmp_path):
         read_aliases(tmp_path / "aliases.yaml", T)
 
 
-@needs_unix
 def test_write_hosts_refuses_what_the_reader_rejects(tmp_path):
     path = tmp_path / "hosts.yaml"
-    write_hosts(path, {"keep": H1})
+    path.write_text(f"keep: {H1}\n")
     bad_entries = [({"ok": H1, "Bad": H1}, "Bad:"), ({"ok": "sha256:1"}, "ok:"), ({"a": 22}, "a: the value is a int")]
     for bad, culprit in bad_entries:
         with pytest.raises(RegistryError, match=f"^{culprit}"):
@@ -166,7 +163,6 @@ def test_write_hosts_refuses_what_the_reader_rejects(tmp_path):
     assert read_hosts(path) == {"keep": H1}
 
 
-@needs_unix
 @pytest.mark.parametrize(
     "bad",
     [
@@ -177,7 +173,7 @@ def test_write_hosts_refuses_what_the_reader_rejects(tmp_path):
 )
 def test_write_aliases_refuses_what_the_reader_rejects(tmp_path, bad):
     path = tmp_path / "aliases.yaml"
-    write_aliases(path, {DUP: "s.h.t.test"}, T)
+    path.write_text(f"{DUP}: s.h.t.test\n")
     with pytest.raises(RegistryError):
         write_aliases(path, bad, T)
     assert read_aliases(path, T) == {DUP: "s.h.t.test"}

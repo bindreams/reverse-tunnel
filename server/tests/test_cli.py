@@ -39,7 +39,7 @@ sys.exit(cli.main(sys.argv[1:]))
 def bridge(tmp_path, monkeypatch):
     """A bridge folder (the cwd) holding `.env`; Docker and DNS are faked. Returns the list of `compose_up` calls."""
     if sys.platform == "win32":
-        pytest.skip("needs Unix: the state lock is fcntl.flock")
+        pytest.skip("ctl does not run on Windows")
     (tmp_path / ".env").write_text(f"TUNNEL_DOMAIN={T}\n")
     monkeypatch.chdir(tmp_path)
     reloads = []
