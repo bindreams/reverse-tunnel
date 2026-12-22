@@ -50,7 +50,7 @@ pub fn start(name: &str, script: &str) -> Result<()> {
             "registering the removal's task",
         )?;
         // SAFETY: as above.
-        com(unsafe { task.Run(&none) }, "the removal may not have started")?;
+        com(unsafe { task.Run(&none) }, "running the removal's task")?;
         Ok(())
     })
 }

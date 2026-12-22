@@ -126,7 +126,7 @@ fn run() -> Result<ExitCode> {
         }
         Command::Start => {
             require_root()?;
-            ops::start(&*service::manager(&paths)?)?;
+            ops::start(&*service::manager(&paths)?, &paths)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Stop => {

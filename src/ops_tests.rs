@@ -476,3 +476,22 @@ fn restart_refuses_while_an_uninstall_has_not_finished() {
     );
     assert_eq!(manager.calls(), []);
 }
+
+/// A start during a removal would run a service whose files and account the removal is deleting.
+#[test]
+fn start_refuses_while_an_uninstall_has_not_finished() {
+    let (_dir, paths) = host();
+    fs::write(paths.config_dir.join("uninstalling"), "").unwrap();
+    let manager = Fake::default();
+    manager
+        .install(&service::spec(&service::exe(&paths)).unwrap(), false)
+        .unwrap();
+
+    let err = start(&manager, &paths).unwrap_err();
+
+    assert!(
+        err.to_string().starts_with("an uninstall is in progress or failed"),
+        "{err:#}"
+    );
+    assert_eq!(manager.calls(), []);
+}

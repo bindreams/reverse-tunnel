@@ -25,7 +25,9 @@ use crate::output::{println_best_effort, writeln_best_effort};
 use crate::paths::Paths;
 use crate::service;
 
-pub fn start(manager: &dyn ServiceManager) -> Result<()> {
+/// Starts the service. Refuses while an uninstall is unfinished.
+pub fn start(manager: &dyn ServiceManager, paths: &Paths) -> Result<()> {
+    refuse_while_uninstalling(paths)?;
     manager.start(&service::id(), Budget::Unbounded)?;
     println_best_effort("The service is running.");
     Ok(())
