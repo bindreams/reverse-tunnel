@@ -1,3 +1,6 @@
+// They panic on a closed stream; `reverse_tunnel::output` prints.
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+
 use std::env;
 use std::io;
 use std::process::ExitCode;

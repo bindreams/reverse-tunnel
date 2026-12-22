@@ -18,6 +18,8 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use crate::account;
+use crate::output::println_best_effort;
+use crate::report::report;
 use crate::security::Sid;
 use crate::service::ACCOUNT;
 
@@ -57,7 +59,7 @@ fn wait_until_none_runs_as(sid: &Sid, name: &str) -> Result<()> {
         if handles.is_empty() {
             continue;
         }
-        println!("{}", waiting_line(name, &waited_on));
+        println_best_effort(&waiting_line(name, &waited_on));
         wait_for_exit(&handles).with_context(|| format!("waiting for the processes of {name} to end"))?;
     }
 }
@@ -70,7 +72,7 @@ fn open_all(running: &[Listed], sid: &Sid, name: &str) -> Result<Vec<(Listed, Ow
             Ok(handle) => opened.extend(handle.map(|handle| (process.clone(), handle))),
             Err(failure) => {
                 let listing = running_as(sid).context("listing the processes again after one could not be opened")?;
-                println!("{}", skip_if_unlisted(failure, process, &listing, name)?);
+                println_best_effort(&skip_if_unlisted(failure, process, &listing, name)?);
             }
         }
     }
@@ -85,8 +87,10 @@ fn skip_if_unlisted(failure: anyhow::Error, process: &Listed, listing: &[Listed]
     }
     Ok(format!(
         "not waiting for process {} ({}), no longer listed under {name} (it ended, \
-         or its id is another process's now): {failure:#}",
-        process.pid, process.image
+         or its id is another process's now): {}",
+        process.pid,
+        process.image,
+        report(&failure)
     ))
 }
 

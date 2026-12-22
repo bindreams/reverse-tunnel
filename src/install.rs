@@ -34,6 +34,7 @@ use crate::ops::{mark_pending, pending_file};
 use crate::paths::Paths;
 #[cfg(windows)]
 use crate::processes;
+use crate::report::report;
 #[cfg(windows)]
 use crate::schtasks::{self, TaskState};
 #[cfg(windows)]
@@ -279,11 +280,14 @@ fn hand_off(paths: &Paths, exe: &Path, err: &mut impl Write) -> Result<()> {
     // Before `revoke_line` reads from it. `--finish` refuses what this refuses, but only its log would say why.
     make_dir(&paths.config_dir, PUBLIC_DIR)?;
     match revoke_line(paths) {
-        Ok(line) => println!("Revoke this host on the bridge by running:\n    {line}"),
-        Err(why) => eprintln!("{why:#}\nRevoke this host on the bridge by running: uv run ctl revoke <host>"),
+        Ok(line) => output::println_best_effort(&format!("Revoke this host on the bridge by running:\n    {line}")),
+        Err(why) => output::eprintln_best_effort(&format!(
+            "{}\nRevoke this host on the bridge by running: uv run ctl revoke <host>",
+            report(&why)
+        )),
     }
     // Before the removal starts: over the tunnel it can cut the session before anything is printed after.
-    println!("Its log will be {}.", removal_log(paths));
+    output::println_best_effort(&format!("Its log will be {}.", removal_log(paths)));
     // `--finish` takes the lock itself. An `install` that takes it first is removed with the rest.
     drop(lock);
     let removal = spawn_finish(exe, paths).with_context(|| not_started(&rerun_uninstall(paths)))?;
@@ -338,7 +342,7 @@ fn show_log(paths: &Paths, err: &mut impl Write) {
         Err(why) => Err(why).with_context(|| format!("reading {}", log.display())),
     };
     if let Err(why) = shown {
-        output::writeln_best_effort(err, &format!("{why:#}"));
+        output::writeln_best_effort(err, &report(&why));
     }
 }
 
@@ -359,7 +363,7 @@ fn delete_log_if_empty(paths: &Paths) {
         Err(err) => Err(err).with_context(|| format!("reading {}", log.display())),
     };
     if let Err(err) = deleted {
-        output::eprintln_best_effort(&format!("{err:#}"));
+        output::eprintln_best_effort(&report(&err));
     }
 }
 
@@ -458,7 +462,7 @@ impl Removal {
             std::thread::sleep(std::time::Duration::from_millis(500));
         };
         if let Err(err) = command::run(&["systemctl", "reset-failed", "reverse-tunnel-uninstall-*"]) {
-            eprintln!("could not clear the removal's failed unit: {err:#}");
+            output::eprintln_best_effort(&format!("could not clear the removal's failed unit: {}", report(&err)));
         }
         Ok(outcome)
     }
@@ -777,7 +781,11 @@ fn remove_link(paths: &Paths) -> Result<()> {
             fs::remove_file(link).with_context(|| format!("removing {}", link.display()))
         }
         Ok(target) => {
-            eprintln!("Leaving {}: it points to {}.", link.display(), target.display());
+            output::eprintln_best_effort(&format!(
+                "Leaving {}: it points to {}.",
+                link.display(),
+                target.display()
+            ));
             Ok(())
         }
         Err(err) if matches!(err.kind(), ErrorKind::NotFound | ErrorKind::InvalidInput) => Ok(()),
@@ -821,13 +829,17 @@ fn remove_saying_what_it_moved_aside(path: &Path, leftover_dir: &Path) -> Result
 #[cfg(windows)]
 fn delete_leftover_images_at_reboot(paths: &Paths) {
     let images = leftovers::images(paths).unwrap_or_else(|err| {
-        output::eprintln_best_effort(&format!("{err:#}: nothing is scheduled for deletion at the next boot"));
+        output::eprintln_best_effort(&format!(
+            "{}: nothing is scheduled for deletion at the next boot",
+            report(&err)
+        ));
         Vec::new()
     });
     for image in images {
         if let Err(err) = delete_at_reboot(&image) {
             output::eprintln_best_effort(&format!(
-                "{err:#}: it stays after a reboot until it is deleted by hand or by a later removal"
+                "{}: it stays after a reboot until it is deleted by hand or by a later removal",
+                report(&err)
             ));
         }
     }
@@ -931,7 +943,7 @@ fn sweep_old_images(paths: &Paths, registered: &Path) -> Vec<anyhow::Error> {
 #[cfg(windows)]
 fn say_kept(kept: Vec<anyhow::Error>) {
     for err in kept {
-        output::eprintln_best_effort(&format!("{err:#}"));
+        output::eprintln_best_effort(&report(&err));
     }
 }
 
@@ -1297,8 +1309,9 @@ fn pick_up<I: BufRead, O: Write, P: Write>(
     match failed.marker {
         Ok(()) => Err(err.context(format!("run `reverse-tunnel install` again to retry; {restart_failed}"))),
         Err(write) => Err(err.context(format!(
-            "the marker for retrying the restart could not be written ({write:#}): the next `install` will not \
-            notice, so run `reverse-tunnel restart`; {restart_failed}"
+            "the marker for retrying the restart could not be written ({}): the next `install` will not notice, so \
+            run `reverse-tunnel restart`; {restart_failed}",
+            report(&write)
         ))),
     }
 }

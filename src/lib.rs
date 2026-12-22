@@ -1,3 +1,6 @@
+// They panic on a closed stream; `output` prints.
+#![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
+
 pub mod account;
 pub mod command;
 pub mod config;
