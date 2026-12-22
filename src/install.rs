@@ -1110,8 +1110,8 @@ fn fetch_tools<I: BufRead, O: Write, P: Write>(paths: &Paths, dialog: &mut Dialo
     ensure_frpc(paths, download::host_pin()?, dialog)
 }
 
-/// Has the frpc `pin` names in the bin dir: a kept one is restored (`restore_binary`), a missing one is fetched, after a
-/// line that says so.
+/// Has the frpc `pin` names in the bin dir: a kept one is restored (`restore_binary`), a missing one is fetched, after
+/// a line that says so.
 fn ensure_frpc<I: BufRead, O: Write, P: Write>(
     paths: &Paths,
     pin: &download::Pin,

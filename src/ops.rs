@@ -139,8 +139,8 @@ pub(crate) fn check(exe: &Path, run_as: Option<RunAs>, what: &str) -> Result<()>
     Ok(())
 }
 
-/// In the forked child: for `root`, the group list `[gid]`; then the gid, then the uid. A caller that is not root cannot
-/// change its groups, and keeps them.
+/// In the forked child: for `root`, the group list `[gid]`; then the gid, then the uid. A caller that is not root
+/// cannot change its groups, and keeps them.
 #[cfg(unix)]
 fn drop_to(root: bool, uid: u32, gid: u32) -> std::io::Result<()> {
     // SAFETY: plain syscalls; `gid` is a live `gid_t` and the count is 1.

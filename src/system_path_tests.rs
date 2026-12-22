@@ -1,3 +1,5 @@
+use winreg::enums::REG_BINARY;
+
 use super::*;
 
 const DIR: &str = r"C:\Program Files\reverse-tunnel";
@@ -88,4 +90,71 @@ fn an_entry_written_another_way_is_not_ours() {
         assert_eq!(with_entry(&other, DIR).unwrap(), format!("{other};{DIR}"));
         assert_eq!(without_entry(&format!("{other};{DIR}"), DIR).unwrap(), other);
     }
+}
+
+/// A registry key of the test's own, from a file in `dir` that only this process has loaded.
+fn key_in(dir: &tempfile::TempDir) -> RegKey {
+    RegKey::load_app_key(dir.path().join("hive"), true).unwrap()
+}
+
+#[test]
+fn an_absent_path_is_created_as_an_expandable_string() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = key_in(&dir);
+
+    assert!(edit_in(&key, DIR, with_entry).unwrap());
+
+    let value = key.get_raw_value(NAME).unwrap();
+    assert_eq!(value.vtype, REG_EXPAND_SZ);
+    assert_eq!(decode_path(&value.bytes).unwrap(), DIR);
+}
+
+#[test]
+fn a_path_that_is_not_a_string_is_refused_and_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = key_in(&dir);
+    let bytes = vec![1, 2, 3];
+    let value = RegValue {
+        bytes: bytes.clone().into(),
+        vtype: REG_BINARY,
+    };
+    key.set_raw_value(NAME, &value).unwrap();
+
+    let err = edit_in(&key, DIR, with_entry).unwrap_err();
+
+    assert!(err.to_string().contains("is not a string"), "{err:#}");
+    let after = key.get_raw_value(NAME).unwrap();
+    assert_eq!((after.bytes.to_vec(), after.vtype), (bytes, REG_BINARY));
+}
+
+/// The machine `Path` may be a plain string, whose `%VAR%`s Windows does not expand: it stays one.
+#[test]
+fn a_changed_path_keeps_its_entries_and_its_type() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = key_in(&dir);
+    for vtype in [REG_SZ, REG_EXPAND_SZ] {
+        let value = RegValue {
+            bytes: encode(r"C:\Windows").into(),
+            vtype: vtype.clone(),
+        };
+        key.set_raw_value(NAME, &value).unwrap();
+
+        assert!(edit_in(&key, DIR, with_entry).unwrap());
+
+        let after = key.get_raw_value(NAME).unwrap();
+        assert_eq!(decode_path(&after.bytes).unwrap(), format!(r"C:\Windows;{DIR}"));
+        assert_eq!(after.vtype, vtype);
+    }
+}
+
+#[test]
+fn a_path_with_nothing_to_change_is_not_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = key_in(&dir);
+
+    assert!(!edit_in(&key, DIR, without_entry).unwrap());
+    assert_eq!(key.get_raw_value(NAME).unwrap_err().kind(), ErrorKind::NotFound);
+
+    assert!(edit_in(&key, DIR, with_entry).unwrap());
+    assert!(!edit_in(&key, DIR, with_entry).unwrap());
 }

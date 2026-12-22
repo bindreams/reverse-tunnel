@@ -1,6 +1,6 @@
 /// `err` and its causes as anyhow's `{:#}` writes them, except:
-/// - a `goetia::Error` is written by its `report()`: goetia's `Display` is only the outermost context, and only `report`
-///   includes a failed tool's stderr and remedies;
+/// - a `goetia::Error` is written by its `report()`: goetia's `Display` is only the outermost context, and only
+///   `report` includes a failed tool's stderr and remedies;
 /// - a cause that the error above it already gives is not repeated: tungstenite's and cosca's errors include theirs.
 pub fn report(err: &anyhow::Error) -> String {
     let mut messages = Vec::new();
