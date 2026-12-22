@@ -82,8 +82,8 @@ impl Paths {
         ensure!(
             !bin_dir.to_string_lossy().contains(['%', ';']),
             "{} contains `%` or `;`. Windows reads `%NAME%` as a variable in the commands that finish `uninstall` and \
-             in the system `PATH`, and `;` separates the entries of the system `PATH`, so reverse-tunnel cannot be \
-             installed while the system's Program Files folder has either in its path.",
+             in the system `PATH`, and `;` separates the entries of the system `PATH`, so reverse-tunnel does not \
+             run while the system's Program Files folder has either in its path.",
             bin_dir.display()
         );
         Ok(Paths {
