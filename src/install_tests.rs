@@ -259,6 +259,19 @@ fn a_removal_that_cannot_start_says_so_and_how_to_run_uninstall_again() {
     );
 }
 
+/// By `uninstall` itself: the removal's own refusal is only in its log. A file stands for whatever no install made.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_config_dir_that_no_install_made_is_refused_before_the_removal_starts() {
+    let machine = Machine::new();
+    fs::remove_dir_all(&machine.paths.config_dir).unwrap();
+    fs::write(&machine.paths.config_dir, "").unwrap();
+
+    let err = a_removal_that_cannot_start(&machine);
+
+    assert!(err.to_string().ends_with("is not a directory"), "{err}");
+}
+
 #[test]
 fn install_refused_during_an_uninstall_says_how_to_run_it_again() {
     let machine = Machine::new();
