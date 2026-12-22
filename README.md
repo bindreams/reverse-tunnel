@@ -249,7 +249,7 @@ supervisor log (last 3 lines; `reverse-tunnel logs --supervisor` shows it all):
 
 `status` does not interpret the logs: `login to server success` in `frpc.log` means the host is connected, and a refusal
 says why ("host not registered", "token mismatch"). If a token is missing or `config.yaml` is invalid, `supervisor.log`
-says so. With an invalid `config.yaml`, `status` stops at that error before it shows the logs.
+says so. If `config.yaml` or `bridge.pem` is missing or invalid, `status` shows the logs and then fails with that error.
 
 The files:
 

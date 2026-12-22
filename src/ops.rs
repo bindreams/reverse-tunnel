@@ -241,7 +241,8 @@ pub fn restart(manager: &dyn ServiceManager, id: &Id) -> Result<RestartOutcome> 
 /// How much of supervisor.log `status` shows.
 const SUPERVISOR_TAIL: usize = 3;
 
-/// Never prints a token, only the hash of the host's (see `recorded_hash`): the logs it ends with hold none.
+/// Never prints a token, only the hash of the host's (see `recorded_hash`): the logs it ends with hold none. Settings
+/// that cannot be read fail it after the logs, which may say why the service does not run.
 pub fn status(manager: &dyn ServiceManager, paths: &Paths, out: &mut impl Write) -> Result<()> {
     writeln!(out, "reverse-tunnel v{}", env!("CARGO_PKG_VERSION"))?;
     let state = manager.status(&service::id())?;
@@ -265,19 +266,7 @@ pub fn status(manager: &dyn ServiceManager, paths: &Paths, out: &mut impl Write)
         }
     )?;
 
-    let config = Config::load(&paths.config_file())?;
-    let hash = match recorded_hash(paths) {
-        Ok(Some(hash)) => hash,
-        Ok(None) => "not recorded yet; run `reverse-tunnel install` (elevated) to record it".to_string(),
-        Err(err) => format!("{err:#}"),
-    };
-    writeln!(out, "host: {}\nhash: {hash}", config.host)?;
-    writeln!(out, "bridge: {}", config.bridge)?;
-    let pem_path = paths.bridge_pem();
-    let pem = fs::read_to_string(&pem_path).with_context(|| format!("reading {}", pem_path.display()))?;
-    for fingerprint in fingerprints(&pem).with_context(|| format!("in {}", pem_path.display()))? {
-        writeln!(out, "certificate: SHA-256 {fingerprint}")?;
-    }
+    let settings = write_settings(paths, out);
     let last_run = if matches!(state.state, State::Stopped | State::Failed) {
         ", from the service's last run"
     } else {
@@ -292,7 +281,26 @@ pub fn status(manager: &dyn ServiceManager, paths: &Paths, out: &mut impl Write)
         "",
         "logs --supervisor",
         out,
-    )
+    )?;
+    settings
+}
+
+/// The host's name and token hash, the bridge and its certificates.
+fn write_settings(paths: &Paths, out: &mut impl Write) -> Result<()> {
+    let config = Config::load(&paths.config_file())?;
+    let hash = match recorded_hash(paths) {
+        Ok(Some(hash)) => hash,
+        Ok(None) => "not recorded yet; run `reverse-tunnel install` (elevated) to record it".to_string(),
+        Err(err) => format!("{err:#}"),
+    };
+    writeln!(out, "host: {}\nhash: {hash}", config.host)?;
+    writeln!(out, "bridge: {}", config.bridge)?;
+    let pem_path = paths.bridge_pem();
+    let pem = fs::read_to_string(&pem_path).with_context(|| format!("reading {}", pem_path.display()))?;
+    for fingerprint in fingerprints(&pem).with_context(|| format!("in {}", pem_path.display()))? {
+        writeln!(out, "certificate: SHA-256 {fingerprint}")?;
+    }
+    Ok(())
 }
 
 /// The host token's hash that `install` recorded, which `ctl add` takes with the host's name, or `None` if absent (an

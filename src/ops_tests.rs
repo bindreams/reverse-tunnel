@@ -210,8 +210,32 @@ fn status_ends_with_the_last_three_lines_of_supervisor_log() {
     assert!(text.ends_with(expected), "{text}");
 }
 
-/// A host with a running service, the restart marker and `test_stub::copy_checking` as its installed binary. The check
-/// runs as the current user, which stands for the service account.
+#[test]
+fn status_shows_the_logs_and_then_fails_when_the_settings_cannot_be_read() {
+    for file in ["config.yaml", "bridge.pem"] {
+        let (_dir, paths) = host();
+        fs::write(paths.config_dir.join(file), "not: [valid").unwrap();
+        fs::write(paths.frpc_log(), "from frpc\n").unwrap();
+        fs::write(paths.supervisor_log(), "from the supervisor\n").unwrap();
+        let manager = Fake::default();
+        manager
+            .install(&service::spec(&service::exe(&paths)).unwrap(), false)
+            .unwrap();
+
+        let mut out = Vec::new();
+        let err = status(&manager, &paths, &mut out).unwrap_err();
+
+        assert!(format!("{err:#}").contains(file), "{err:#}");
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("\nfrom frpc\n"), "{file}: {text}");
+        assert!(text.ends_with("\nfrom the supervisor\n"), "{file}: {text}");
+    }
+}
+
+/// A host whose installed binary is a copy of `stub-frpc` in its `check` mode (`testbin/stub_frpc.rs`), which stands
+/// for what `run --check` does and passes only given `--check`, the spec's environment and `/`, with a running service
+/// and the restart marker; the check runs as the current user, which stands for the service account. `outcome` is the
+/// stub's `pass` or `fail`.
 #[cfg(unix)]
 fn host_checked_by_stub(outcome: &str) -> (TempDir, Paths, Fake) {
     let (dir, paths) = host();
