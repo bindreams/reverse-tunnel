@@ -30,7 +30,7 @@ use crate::config::Config;
 use crate::download::Tools;
 use crate::frpc::{render, ws_routes};
 use crate::logfile::{LogFile, ROTATE_AT};
-use crate::paths::{FRPC_CONFIG, LOG_SUPERVISOR, Paths};
+use crate::paths::{FRPC_CONFIG, Paths};
 use crate::report::report;
 
 /// Any valid port: `frpc verify` reads the port but does not connect to it.
@@ -66,27 +66,40 @@ pub fn run(paths: &Paths, tools: &Tools, check_only: bool) -> Result<ExitCode> {
     run_with(paths, tools, check_only, (Ipv4Addr::LOCALHOST, 0).into())
 }
 
-/// `run` with the WebSocket listener bound to `listen`.
+/// `run` with the WebSocket listener bound to `listen`. A failure to run, unlike a failed check, goes to
+/// supervisor.log.
 pub fn run_with(paths: &Paths, tools: &Tools, check_only: bool, listen: SocketAddr) -> Result<ExitCode> {
-    let config = paths.config_file();
-    let setup = Setup {
-        cfg: Config::load(&config)?,
+    if check_only {
+        let setup = load(paths, tools)?;
+        return runtime()?.block_on(check(&setup));
+    }
+    let log = LogFile::open(paths.supervisor_log(), ROTATE_AT)?;
+    let Err(err) = start(paths, tools, listen, &log);
+    log.line(report(&err));
+    Err(err)
+}
+
+/// Loads what frpc needs and supervises it until something fails.
+fn start(paths: &Paths, tools: &Tools, listen: SocketAddr, log: &LogFile) -> Result<Infallible> {
+    let setup = load(paths, tools)?;
+    let frpc_log = LogFile::open(paths.frpc_log(), ROTATE_AT)?;
+    runtime()?.block_on(supervise(&setup, listen, log, frpc_log))
+}
+
+fn load<'a>(paths: &'a Paths, tools: &'a Tools) -> Result<Setup<'a>> {
+    Ok(Setup {
+        cfg: Config::load(&paths.config_file())?,
         paths,
         tools,
         tokens: [
             ("RT_BRIDGE_TOKEN", token(&paths.bridge_token())?),
             ("RT_HOST_TOKEN", token(&paths.host_token())?),
         ],
-    };
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    if check_only {
-        return runtime.block_on(check(&setup));
-    }
-    let log = LogFile::open(paths.log_dir.join(LOG_SUPERVISOR), ROTATE_AT)?;
-    let frpc_log = LogFile::open(paths.frpc_log(), ROTATE_AT)?;
-    let Err(err) = runtime.block_on(supervise(&setup, listen, &log, frpc_log));
-    log.line(report(&err));
-    Err(err)
+    })
+}
+
+fn runtime() -> io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread().enable_all().build()
 }
 
 /// A token file's text without surrounding whitespace, which must not be empty.

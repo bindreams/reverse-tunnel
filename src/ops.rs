@@ -1,4 +1,4 @@
-//! `start`, `stop`, `restart` and `status`: the service through goetia, and the files in `config_dir` and frpc's log,
+//! `start`, `stop`, `restart` and `status`: the service through goetia, and the files in `config_dir` and the logs,
 //! which every local user may read. Nothing here reads `secrets_dir`.
 
 use std::fs;
@@ -20,7 +20,7 @@ use crate::command;
 use crate::config::Config;
 use crate::files::{Perm, open_file, remove_entry};
 use crate::install::refuse_while_uninstalling;
-use crate::logs;
+use crate::logs::{self, Log};
 use crate::output::{println_best_effort, writeln_best_effort};
 use crate::paths::Paths;
 use crate::service;
@@ -238,8 +238,10 @@ pub fn restart(manager: &dyn ServiceManager, id: &Id) -> Result<RestartOutcome> 
     }
 }
 
-/// Never prints a token, only the hash of the host's (see `recorded_hash`): the log it ends with holds none.
+/// Never prints a token, only the hash of the host's (see `recorded_hash`): the logs it ends with hold none. Settings
+/// that cannot be read fail it after the logs, which may say why the service does not run.
 pub fn status(manager: &dyn ServiceManager, paths: &Paths, out: &mut impl Write) -> Result<()> {
+    writeln!(out, "reverse-tunnel v{}", env!("CARGO_PKG_VERSION"))?;
     let state = manager.status(&service::id())?;
     let word = match state.state {
         State::Running => "running",
@@ -261,6 +263,20 @@ pub fn status(manager: &dyn ServiceManager, paths: &Paths, out: &mut impl Write)
         }
     )?;
 
+    let settings = write_settings(paths, out);
+    let when = match state.state {
+        State::Running => "",
+        State::Stopped | State::Failed => ", from frpc's last run",
+        State::Unknown => ", which may be from frpc's last run",
+    };
+    let logs =
+        write_log_tail(Log::Frpc, paths, when, out).and_then(|()| write_log_tail(Log::Supervisor, paths, "", out));
+    // The settings' error first: a closed stdout must not hide it.
+    settings.and(logs)
+}
+
+/// The host's name and token hash, the bridge and its certificates.
+fn write_settings(paths: &Paths, out: &mut impl Write) -> Result<()> {
     let config = Config::load(&paths.config_file())?;
     let hash = match recorded_hash(paths) {
         Ok(Some(hash)) => hash,
@@ -274,7 +290,7 @@ pub fn status(manager: &dyn ServiceManager, paths: &Paths, out: &mut impl Write)
     for fingerprint in fingerprints(&pem).with_context(|| format!("in {}", pem_path.display()))? {
         writeln!(out, "certificate: SHA-256 {fingerprint}")?;
     }
-    write_log_tail(&paths.frpc_log(), state.state, out)
+    Ok(())
 }
 
 /// The host token's hash that `install` recorded, which `ctl add` takes with the host's name, or `None` if absent (an
@@ -288,38 +304,33 @@ fn recorded_hash(paths: &Paths) -> Result<Option<String>> {
     }
 }
 
-/// The last `logs::TAIL` lines of frpc's log under a header, as they are; a service that is not running says they are
-/// from its last run. A log that is not there, or not readable, is said so: `status` still has the rest to show.
-fn write_log_tail(log: &Path, state: State, out: &mut impl Write) -> Result<()> {
-    match read_tail(log) {
+/// The end of `log`, as it is, under a header that qualifies the lines with `when`. A log that is not there, or not
+/// readable, is said so: `status` still has the rest to show.
+fn write_log_tail(log: Log, paths: &Paths, when: &str, out: &mut impl Write) -> Result<()> {
+    let (name, lines, command) = (log.name(), log.status_lines(), log.command());
+    match read_tail(&log.path(paths), lines) {
         Ok(Some(tail)) => {
-            let when = if matches!(state, State::Stopped | State::Failed) {
-                ", from the service's last run"
-            } else {
-                ""
-            };
             writeln!(
                 out,
-                "frpc log (last {} lines{when}; `reverse-tunnel logs` shows it all):",
-                logs::TAIL
+                "{name} (last {lines} lines{when}; `reverse-tunnel {command}` shows it all):"
             )?;
             out.write_all(&tail)?;
             if !tail.is_empty() && !tail.ends_with(b"\n") {
                 writeln!(out)?;
             }
         }
-        Ok(None) => writeln!(out, "frpc log: no log yet")?,
-        Err(err) => writeln!(out, "frpc log: {err:#}")?,
+        Ok(None) => writeln!(out, "{name}: no log yet")?,
+        Err(err) => writeln!(out, "{name}: {err:#}")?,
     }
     Ok(())
 }
 
-fn read_tail(log: &Path) -> Result<Option<Vec<u8>>> {
+fn read_tail(log: &Path, lines: usize) -> Result<Option<Vec<u8>>> {
     let Some(mut file) = logs::open(log)? else {
         return Ok(None);
     };
     let mut tail = Vec::new();
-    logs::tail(&mut file, logs::TAIL, &mut tail).with_context(|| format!("reading {}", log.display()))?;
+    logs::tail(&mut file, lines, &mut tail).with_context(|| format!("reading {}", log.display()))?;
     Ok(Some(tail))
 }
 

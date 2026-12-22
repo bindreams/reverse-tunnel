@@ -63,8 +63,10 @@ impl LogFile {
         log.append(data);
     }
 
-    /// Appends `message` as a line stamped with the local time (see `now`).
+    /// Appends `message` as one line stamped with the local time (see `now`): a line break in it, which an error can
+    /// quote from a file, is written as an escape.
     pub fn line(&self, message: impl Display) {
+        let message = message.to_string().replace('\r', "\\r").replace('\n', "\\n");
         let mut log = self.lock();
         log.rotate_if_due();
         // Read under the lock, so stamps never go backwards in the file.

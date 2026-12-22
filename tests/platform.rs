@@ -1532,10 +1532,13 @@ fn status_needs_no_elevation() {
     assert!(status.contains("bridge: tunnel.example.test"), "{status}");
     assert!(status.contains("certificate: SHA-256 "), "{status}");
     assert!(status.contains("frpc log"), "{status}");
+    // With `(last`, the log was read.
+    assert!(status.contains("supervisor log (last"), "{status}");
 
-    let logs = probe.run(&service::exe(&machine.paths), "logs");
-
-    assert!(logs.status.success(), "logs as an unelevated user: {logs:?}");
+    for command in ["logs", "logs --supervisor"] {
+        let logs = probe.run(&service::exe(&machine.paths), command);
+        assert!(logs.status.success(), "{command} as an unelevated user: {logs:?}");
+    }
 }
 
 #[test]
@@ -1655,6 +1658,8 @@ fn status_needs_no_elevation() {
     assert!(status.contains("\nhash: sha256:"), "{status}");
     assert!(status.contains("bridge: tunnel.example.test"), "{status}");
     assert!(status.contains("certificate: SHA-256 "), "{status}");
+    // With `(last`, the log was read.
+    assert!(status.contains("supervisor log (last"), "{status}");
 }
 
 /// Deletes the scheduled task `name` when it drops, so that a test that panics leaves none registered.

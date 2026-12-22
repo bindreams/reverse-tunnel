@@ -222,8 +222,8 @@ be recreated with `--subnet`. Jellyfin then reads the viewer's address from `X-F
 
 | Command | What it does |
 |---|---|
-| `reverse-tunnel status` | What the service is doing, the host name, its token's hash (the `hash` for `ctl add`), the tunnel domain, which bridge it trusts (one `certificate:` line per certificate in `bridge.pem`, two during a rotation), and the last 10 lines of `frpc.log`, or `no log yet`; a service that is not running says they are from its last run. No `sudo`. |
-| `reverse-tunnel logs` | Prints `frpc.log`, or with `-n N` its last N lines. With `-f`, it starts with the last 10 lines (or N), then keeps showing lines as they are appended, across a rotation, until you interrupt it; it waits for the log if the service has not made it yet. Lines written to a log it never opened (rotated away while its output stalled, or before it found the log) are not shown, as with `tail -F`; `frpc.log.1` may have them. No `sudo`. |
+| `reverse-tunnel status` | The version of the binary that runs the command, what the service is doing, the host name, its token's hash (the `hash` for `ctl add`), the tunnel domain, which bridge it trusts (one `certificate:` line per certificate in `bridge.pem`, two during a rotation), the last 10 lines of `frpc.log` (if the service is stopped or failed, it says they are from frpc's last run; if its state is unknown, that they may be), and the last 3 lines of `supervisor.log`. For a log that does not exist it says `no log yet`. No `sudo`. |
+| `reverse-tunnel logs` | Prints `frpc.log`, or `supervisor.log` with `--supervisor`. With `-n N` it prints the last N lines. With `-f`, it starts with the last 10 lines (or N), then keeps showing lines as they are appended, across a rotation, until you interrupt it; it waits for the log if the service has not made it yet. Lines written to a log it never opened (rotated away while its output stalled, or before it found the log) are not shown, as with `tail -F`; the rotated `<name>.1` may have them. No `sudo`. |
 | `sudo reverse-tunnel stop` | Stops the service; it starts again at boot. Over the tunnel it ends your session. |
 | `sudo reverse-tunnel start` | Starts the service; it reads `config.yaml` when it starts. |
 | `sudo reverse-tunnel restart` | Checks `config.yaml` as the service's account, then says the connection through the tunnel drops and kills the service for its service manager to start again with the new settings, and says so (a service that was not running is started). Works over the tunnel. |
@@ -237,6 +237,7 @@ to run are in [server/README.md](server/README.md#rotating-the-certificate).
 `status` prints, for example:
 
 ```
+reverse-tunnel vX.Y.Z
 service: running (pid 1234), enabled at boot
 host: myhost
 hash: sha256:...
@@ -245,10 +246,14 @@ certificate: SHA-256 AB:CD:...
 frpc log (last 10 lines; `reverse-tunnel logs` shows it all):
 [...] login to server success, get run id [...]
 ...
+supervisor log (last 3 lines; `reverse-tunnel logs --supervisor` shows it all):
+2026-11-02T21:04:05+01:00 frpc exited: exit status: 1
+...
 ```
 
-`status` does not interpret the log: `login to server success` in it means the host is connected, and a refusal says why
-("host not registered", "token mismatch").
+`status` does not interpret the logs: `login to server success` in `frpc.log` means the host is connected, and a refusal
+says why ("host not registered", "token mismatch"). If a token is missing or `config.yaml` is invalid, `supervisor.log`
+says so. If `config.yaml` or `bridge.pem` is missing or invalid, `status` shows the logs and then fails with that error.
 
 The files:
 
@@ -260,7 +265,8 @@ The files:
 
 Anyone on the machine can read the logs, with `reverse-tunnel logs` or directly (`less /var/log/reverse-tunnel/frpc.log`
 on Linux, `less /Library/Logs/reverse-tunnel/frpc.log` on macOS): nothing secret is in them. `frpc.log` is the tunnel's;
-`supervisor.log` is the service's own, with one local time stamp per line, and `reverse-tunnel logs` does not show it.
+`supervisor.log` is the service's own, with one local time stamp per line, and `reverse-tunnel logs --supervisor` shows
+it.
 On a host upgraded from v0.1.0, logs that version made under a restrictive umask stay readable only by the service
 account and root, through one rotation (as `<name>.1`) until the next; `sudo chmod 644` on them ends it at once.
 Each log is rotated at 10 MB to `<name>.1`, replacing the previous one; `logs` shows only the current file.
