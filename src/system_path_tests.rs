@@ -113,7 +113,7 @@ fn an_absent_path_is_created_as_an_expandable_string() {
 fn a_path_that_is_not_a_string_is_refused_and_left_alone() {
     let dir = tempfile::tempdir().unwrap();
     let key = key_in(&dir);
-    let bytes = encode(r"C:\Windows");
+    let bytes = vec![1, 2, 3];
     let value = RegValue {
         bytes: bytes.clone().into(),
         vtype: REG_BINARY,
@@ -129,7 +129,7 @@ fn a_path_that_is_not_a_string_is_refused_and_left_alone() {
 
 /// The machine `Path` may be a plain string, whose `%VAR%`s Windows does not expand: it stays one.
 #[test]
-fn a_changed_path_keeps_its_type() {
+fn a_changed_path_keeps_its_entries_and_its_type() {
     let dir = tempfile::tempdir().unwrap();
     let key = key_in(&dir);
     for vtype in [REG_SZ, REG_EXPAND_SZ] {
@@ -141,6 +141,20 @@ fn a_changed_path_keeps_its_type() {
 
         assert!(edit_in(&key, DIR, with_entry).unwrap());
 
-        assert_eq!(key.get_raw_value(NAME).unwrap().vtype, vtype);
+        let after = key.get_raw_value(NAME).unwrap();
+        assert_eq!(decode_path(&after.bytes).unwrap(), format!(r"C:\Windows;{DIR}"));
+        assert_eq!(after.vtype, vtype);
     }
+}
+
+#[test]
+fn a_path_with_nothing_to_change_is_not_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = key_in(&dir);
+
+    assert!(!edit_in(&key, DIR, without_entry).unwrap());
+    assert_eq!(key.get_raw_value(NAME).unwrap_err().kind(), ErrorKind::NotFound);
+
+    assert!(edit_in(&key, DIR, with_entry).unwrap());
+    assert!(!edit_in(&key, DIR, with_entry).unwrap());
 }
