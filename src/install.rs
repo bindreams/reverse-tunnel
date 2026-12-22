@@ -74,8 +74,8 @@ pub fn lock(paths: &Paths) -> Result<NamedLockGuard> {
 }
 
 /// Exists from the moment `uninstall --finish` begins to remove until only `config_dir`, the logs and, on Windows, the
-/// `PATH` entry are left. `install`, `restart`, `start` and `upgrade` refuse if it exists when they begin. Only `install`
-/// looks under the lock: the others do not guard against an `uninstall` run at the same time.
+/// `PATH` entry are left. `install`, `restart`, `start` and `upgrade` refuse if it exists when they begin. Only
+/// `install` looks under the lock: the others do not guard against an `uninstall` run at the same time.
 fn uninstalling_file(paths: &Paths) -> PathBuf {
     paths.config_dir.join("uninstalling")
 }
@@ -272,8 +272,8 @@ pub fn uninstall(paths: &Paths) -> Result<()> {
 }
 
 /// Says how to revoke this host, hands the removal to `uninstall --finish` (see `spawn_finish`) and waits for it. `exe`
-/// is this binary. An error from starting or waiting for the removal, or from its failure, says how to
-/// run `uninstall` again.
+/// is this binary. An error from starting or waiting for the removal, or from its failure, says how to run `uninstall`
+/// again.
 fn hand_off(paths: &Paths, exe: &Path) -> Result<()> {
     // Waits for a removal that holds it: `spawn_finish` would clear that one's log or directory.
     let lock = lock(paths)?;
