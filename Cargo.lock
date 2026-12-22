@@ -209,26 +209,6 @@ checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
 
 [[package]]
 name = "cosca"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ba63ea6bb20dd28d6337e203f75fee133435ee858e7822f19496fce57e6a44e"
-dependencies = [
- "event-listener",
- "exacl",
- "getrandom 0.4.3",
- "libc",
- "log",
- "mach2",
- "nix",
- "rustix",
- "thiserror 2.0.21",
- "tokio",
- "windows 0.62.2",
- "zeroize",
-]
-
-[[package]]
-name = "cosca"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ad6e5e034d75a52394c10d83ed4a7266e5fa03a0111ab1d3f3f5893a914b8e2b"
@@ -243,6 +223,7 @@ dependencies = [
  "nix",
  "rustix",
  "thiserror 2.0.21",
+ "tokio",
  "windows 0.62.2",
  "zeroize",
 ]
@@ -493,7 +474,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "efb279cfe09821c4a97d497af3a0434e44ad591fab216f88df11dbeec7778d13"
 dependencies = [
  "base64",
- "cosca 0.7.0",
+ "cosca",
  "crossbeam-channel",
  "humantime",
  "libc",
@@ -891,7 +872,7 @@ dependencies = [
  "anyhow",
  "base64",
  "clap",
- "cosca 0.6.0",
+ "cosca",
  "flate2",
  "futures-util",
  "gethostname",
