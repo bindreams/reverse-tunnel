@@ -2,7 +2,8 @@
 # Builds frp from the Go module proxy with the pinned Go and packs it in upstream's archive layout.
 #
 # Usage: build-frp.sh <out-dir>
-#        build-frp.sh --pins   prints frp_version, go_version and frp_sum as name=value lines, and nothing else
+#        build-frp.sh --pins     prints frp_version, go_version and frp_sum as name=value lines, and nothing else
+#        build-frp.sh --targets  prints the targets as a JSON array of <os>_<arch> strings; needs jq
 # Writes one archive per target, each with frp's LICENSE (Apache-2.0 asks for it), and SHA256SUMS (archives only) into
 # <out-dir>. Needs the pinned Go, bash 4.4+, GNU tar, gzip, zip and sha256sum. Fails if the module's sum is not the pinned one.
 # Go gets its own GOPATH and caches in a temporary directory, so every run downloads and builds from scratch. Settings
@@ -72,11 +73,15 @@ build() {
 
 main() {
     if [[ $# -ne 1 ]]; then
-        echo "usage: $0 <out-dir> | --pins" >&2
+        echo "usage: $0 <out-dir> | --pins | --targets" >&2
         exit 2
     fi
     if [[ "$1" == --pins ]]; then
         printf '%s\n' "frp_version=$frp_version" "go_version=$go_version" "frp_sum=$frp_sum"
+        return
+    fi
+    if [[ "$1" == --targets ]]; then
+        printf '%s\n' "${targets[@]}" | jq -Rnc '[inputs | split(" ") | "\(.[0])_\(.[1])"]'
         return
     fi
     mkdir -p "$1"
