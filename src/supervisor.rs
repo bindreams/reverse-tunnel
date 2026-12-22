@@ -21,10 +21,10 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::timeout;
-use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::{StatusCode, header::HOST};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+use tokio_tungstenite::tungstenite::{self, Message};
 
 use crate::config::Config;
 use crate::download::Tools;
@@ -218,10 +218,22 @@ async fn listen_loop(listener: TcpListener, routes: Arc<BTreeMap<String, u16>>, 
         let (routes, log) = (routes.clone(), log.clone());
         open.spawn(async move {
             if let Err(err) = forward(stream, &routes).await {
-                log.line(format_args!("WebSocket connection from {peer}: {err:#}"));
+                log.line(format_args!("WebSocket connection from {peer}: {}", causes(&err)));
             }
         });
     }
+}
+
+/// `err` and its causes on one line, as `{err:#}`, but ending at a tungstenite error, whose text includes its own cause.
+fn causes(err: &Error) -> String {
+    let mut texts = Vec::new();
+    for link in err.chain() {
+        texts.push(link.to_string());
+        if link.is::<tungstenite::Error>() {
+            break;
+        }
+    }
+    texts.join(": ")
 }
 
 /// Whether `err` from `accept` is about the connection being accepted and not about the listener, so that the next
