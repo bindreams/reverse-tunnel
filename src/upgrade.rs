@@ -9,8 +9,9 @@ use anyhow::{Context, Result, ensure};
 use crate::download::{STALL, SUMS_FILE, asset_name, download, host_target, resolve, verify_digest};
 use crate::files::{Perm, apply, remove_entry};
 use crate::install::refuse_while_uninstalling;
-use crate::output::writeln_best_effort;
+use crate::output::{eprintln_best_effort, writeln_best_effort};
 use crate::paths::Paths;
+use crate::report::report;
 
 const RELEASES: &str = "https://github.com/bindreams/reverse-tunnel/releases";
 
@@ -44,7 +45,7 @@ pub fn discard(staged: &Path) {
 /// Says that a staged copy `removed` failed to remove is safe to delete by hand.
 pub fn warn_if_kept(removed: Result<()>) {
     if let Err(err) = removed {
-        eprintln!("{err:#}; it is safe to delete");
+        eprintln_best_effort(&format!("{}; it is safe to delete", report(&err)));
     }
 }
 
