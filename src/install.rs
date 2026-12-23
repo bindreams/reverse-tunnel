@@ -433,35 +433,46 @@ fn property<'a>(shown: &'a str, key: &str) -> Result<&'a str> {
 
 #[cfg(target_os = "linux")]
 impl Removal {
-    /// Waits for the removal's unit to end, then resets the failed units of removals, this one's among them.
+    /// Waits for the removal's unit to end, then resets it if it failed, and if it did not, the failed units of earlier
+    /// removals.
     ///
-    /// A removal that the operator stops (`systemctl stop` on its unit: systemd counts an exit by SIGTERM as clean) or
-    /// resets (`systemctl reset-failed`) while this waits reads as ended. This is a stated limit: running `uninstall`
-    /// again finishes the removal.
+    /// A removal that failed and that the operator resets (`systemctl reset-failed`) before this has seen it reads as
+    /// ended. Running `uninstall` again finishes the removal.
     fn wait(self) -> Result<WaitOutcome> {
         let show = [
             "systemctl",
             "show",
             "-p",
-            "LoadState,ActiveState,Result,ExecMainStatus",
+            "LoadState,ActiveState,Result,ExecMainCode,ExecMainStatus",
             self.unit.as_str(),
         ];
         let outcome = loop {
             let shown = command::run(&show)?;
             let (load, active) = (property(&shown, "LoadState")?, property(&shown, "ActiveState")?);
             if active == "failed" {
-                break WaitOutcome::Failed(format!(
-                    "the removal's unit failed: Result={}, ExecMainStatus={}",
-                    property(&shown, "Result")?,
-                    property(&shown, "ExecMainStatus")?
-                ));
+                let status = property(&shown, "ExecMainStatus")?;
+                break match property(&shown, "ExecMainCode")? {
+                    // CLD_EXITED: the removal ended well, and only the unit's `ExecStopPost` failed (no such `grep`).
+                    "1" if status == "0" => WaitOutcome::Ended,
+                    // CLD_KILLED and CLD_DUMPED, of which the status is the signal.
+                    "2" | "3" => WaitOutcome::Failed(format!("the removal was ended by signal {status}")),
+                    _ => WaitOutcome::Failed(format!(
+                        "the removal's unit failed: Result={}, ExecMainStatus={status}",
+                        property(&shown, "Result")?
+                    )),
+                };
             }
             if load == "not-found" || active == "inactive" {
                 break WaitOutcome::Ended;
             }
             std::thread::sleep(std::time::Duration::from_millis(500));
         };
-        if let Err(err) = command::run(&["systemctl", "reset-failed", "reverse-tunnel-uninstall-*"]) {
+        // After a failure only this one's: another `uninstall` may not have seen yet that its own failed.
+        let ended = match outcome {
+            WaitOutcome::Ended => "reverse-tunnel-uninstall-*",
+            _ => self.unit.as_str(),
+        };
+        if let Err(err) = command::run(&["systemctl", "reset-failed", ended]) {
             output::eprintln_best_effort(&format!("could not clear the removal's failed unit: {}", report(&err)));
         }
         Ok(outcome)
@@ -550,6 +561,13 @@ fn spawn_finish(exe: &Path, _paths: &Paths) -> Result<Removal> {
         OsStr::new(&unit_arg),
         OsStr::new("-p"),
         OsStr::new("Type=exec"),
+        // Fails the unit unless the removal exited by itself, so that `Removal::wait` can read how it ended: systemd
+        // counts an end by SIGTERM (`systemctl stop`, `kill`) as clean, and forgets a unit that ended so. No
+        // `$EXIT_CODE`: the removal reloads systemd, after which `$$` is not what was written here.
+        // Without a `/bin/grep` that has `-z` the hook always fails; if `uninstall` is no longer waiting, a finished
+        // removal's unit then stays listed as failed until `systemctl reset-failed` or a reboot.
+        OsStr::new("-p"),
+        OsStr::new("ExecStopPost=/bin/grep -qzx EXIT_CODE=exited /proc/self/environ"),
         OsStr::new("--"),
         exe.as_os_str(),
         OsStr::new("uninstall"),
