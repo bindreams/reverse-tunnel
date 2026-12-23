@@ -868,8 +868,9 @@ fn a_removal_that_is_stopped_halfway_is_a_failure() {
 
     let machine = Machine::begin();
     machine.install(&join_code("tunnel.example.test"));
-    // The service's stop, which the removal waits for, reads from this pipe, so it lasts until the test closes it. The
-    // pipe is deleted first: whoever has not opened it by then fails to, and does not wait for a writer.
+    // The service's stop, which the removal waits for, reads from this pipe until the test closes it. `gate` is declared
+    // before `dir`, so the pipe is deleted before it is closed, even on a panic: a late reader fails to open it instead
+    // of waiting for a writer.
     let gate;
     let dir = tempfile::tempdir_in("/run").unwrap();
     fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
@@ -906,7 +907,7 @@ fn a_removal_that_is_stopped_halfway_is_a_failure() {
     );
     assert!(!ended.status.success(), "{stdout}{stderr}");
     assert!(!stdout.contains("Removed."), "{stdout}");
-    assert!(stderr.contains("the removal failed"), "{stderr}");
+    assert!(stderr.contains("the removal was ended by signal 15"), "{stderr}");
 
     drop(dir);
     drop(gate);

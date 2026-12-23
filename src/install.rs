@@ -429,35 +429,45 @@ fn property<'a>(shown: &'a str, key: &str) -> Result<&'a str> {
 
 #[cfg(target_os = "linux")]
 impl Removal {
-    /// Waits for the removal's unit to end, then resets the failed units of removals, this one's among them.
+    /// Waits for the removal's unit to end, then resets it if it failed, and if it did not, the failed units of earlier
+    /// removals.
     ///
     /// A removal that failed and that the operator resets (`systemctl reset-failed`) before this has seen it reads as
-    /// ended. This is a stated limit: running `uninstall` again finishes the removal.
+    /// ended. Running `uninstall` again finishes the removal.
     fn wait(self) -> Result<WaitOutcome> {
         let show = [
             "systemctl",
             "show",
             "-p",
-            "LoadState,ActiveState,Result,ExecMainStatus",
+            "LoadState,ActiveState,Result,ExecMainCode,ExecMainStatus",
             self.unit.as_str(),
         ];
         let outcome = loop {
             let shown = command::run(&show)?;
             let (load, active) = (property(&shown, "LoadState")?, property(&shown, "ActiveState")?);
             if active == "failed" {
-                break WaitOutcome::Failed(format!(
-                    "the removal's unit failed: Result={}, ExecMainStatus={}",
-                    property(&shown, "Result")?,
-                    property(&shown, "ExecMainStatus")?
-                ));
+                let status = property(&shown, "ExecMainStatus")?;
+                break WaitOutcome::Failed(match property(&shown, "ExecMainCode")? {
+                    // CLD_KILLED and CLD_DUMPED, of which the status is the signal.
+                    "2" | "3" => format!("the removal was ended by signal {status}"),
+                    _ => format!(
+                        "the removal's unit failed: Result={}, ExecMainStatus={status}",
+                        property(&shown, "Result")?
+                    ),
+                });
             }
             if load == "not-found" || active == "inactive" {
                 break WaitOutcome::Ended;
             }
             std::thread::sleep(std::time::Duration::from_millis(500));
         };
-        if let Err(err) = command::run(&["systemctl", "reset-failed", "reverse-tunnel-uninstall-*"]) {
-            eprintln!("could not clear the removal's failed unit: {err:#}");
+        // After a failure only this one's: another `uninstall` may not have seen yet that its own failed.
+        let ended = match outcome {
+            WaitOutcome::Ended => "reverse-tunnel-uninstall-*",
+            _ => self.unit.as_str(),
+        };
+        if let Err(err) = command::run(&["systemctl", "reset-failed", ended]) {
+            output::eprintln_best_effort(&format!("could not clear the removal's failed unit: {err:#}"));
         }
         Ok(outcome)
     }
@@ -546,9 +556,9 @@ fn spawn_finish(exe: &Path, _paths: &Paths) -> Result<Removal> {
         OsStr::new("-p"),
         OsStr::new("Type=exec"),
         // Fails the unit unless the removal exited by itself: systemd counts an end by SIGTERM (`systemctl stop`, `kill`)
-        // as clean, so one stopped halfway would read as one that ended.
+        // as clean. No `$EXIT_CODE`: the removal reloads systemd, after which `$$` is not what was written here.
         OsStr::new("-p"),
-        OsStr::new(r#"ExecStopPost=/bin/sh -c "[ $$EXIT_CODE = exited ]""#),
+        OsStr::new("ExecStopPost=/bin/grep -qzx EXIT_CODE=exited /proc/self/environ"),
         OsStr::new("--"),
         exe.as_os_str(),
         OsStr::new("uninstall"),
