@@ -14,6 +14,7 @@ use jiff::tz::TimeZone;
 use jiff::{Unit, Zoned};
 
 use crate::output::eprintln_best_effort;
+use crate::report::report;
 
 /// What a rotated log's name ends with.
 pub const ROTATED: &str = ".1";
@@ -97,9 +98,10 @@ impl Active {
             && let Err(err) = self.rotate()
         {
             let note = format!(
-                "{} log rotation failed, retrying in {} bytes: {err:#}\n",
+                "{} log rotation failed, retrying in {} bytes: {}\n",
                 now(),
-                self.limit
+                self.limit,
+                report(&err)
             );
             self.append(note.as_bytes());
             self.rotate_at = self.size + self.limit;

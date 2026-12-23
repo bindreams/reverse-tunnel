@@ -23,6 +23,7 @@ use crate::install::refuse_while_uninstalling;
 use crate::logs::{self, Log};
 use crate::output::{println_best_effort, writeln_best_effort};
 use crate::paths::Paths;
+use crate::report::report;
 use crate::service;
 
 /// Starts the service. Refuses while an uninstall is unfinished.
@@ -78,7 +79,10 @@ fn check_and_restart_as(
     let outcome = restart_pending(manager, &service::id(), paths, out).map_err(|failed| {
         failed.error.context(match failed.marker {
             Ok(()) => "the service was not restarted".to_string(),
-            Err(write) => format!("the service was not restarted, and `install` will not notice ({write:#})"),
+            Err(write) => format!(
+                "the service was not restarted, and `install` will not notice ({})",
+                report(&write)
+            ),
         })
     })?;
     // What this command did, not what the manager will do: its restart may not come (start limits).
@@ -281,7 +285,7 @@ fn write_settings(paths: &Paths, out: &mut impl Write) -> Result<()> {
     let hash = match recorded_hash(paths) {
         Ok(Some(hash)) => hash,
         Ok(None) => "not recorded yet; run `reverse-tunnel install` (elevated) to record it".to_string(),
-        Err(err) => format!("{err:#}"),
+        Err(err) => report(&err),
     };
     writeln!(out, "host: {}\nhash: {hash}", config.host)?;
     writeln!(out, "bridge: {}", config.bridge)?;
@@ -320,7 +324,7 @@ fn write_log_tail(log: Log, paths: &Paths, when: &str, out: &mut impl Write) -> 
             }
         }
         Ok(None) => writeln!(out, "{name}: no log yet")?,
-        Err(err) => writeln!(out, "{name}: {err:#}")?,
+        Err(err) => writeln!(out, "{name}: {}", report(&err))?,
     }
     Ok(())
 }
