@@ -1053,7 +1053,7 @@ fn a_failed_removal_logs_where_uninstall_says() {
             "the log has no rename of the image: {logged}"
         );
         assert!(
-            stderr.contains(&format!("\"{}\" uninstall", image.display())),
+            stderr.contains(&format!("& '{}' uninstall", image.display())),
             "the error does not name the image as the binary to run: {stderr}"
         );
         // A removal that failed schedules nothing: after a reboot the image must still be there to run.
