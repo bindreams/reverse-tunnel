@@ -451,14 +451,16 @@ impl Removal {
             let (load, active) = (property(&shown, "LoadState")?, property(&shown, "ActiveState")?);
             if active == "failed" {
                 let status = property(&shown, "ExecMainStatus")?;
-                break WaitOutcome::Failed(match property(&shown, "ExecMainCode")? {
+                break match property(&shown, "ExecMainCode")? {
+                    // CLD_EXITED: the removal ended well, and only the unit's `ExecStopPost` failed (no such `grep`).
+                    "1" if status == "0" => WaitOutcome::Ended,
                     // CLD_KILLED and CLD_DUMPED, of which the status is the signal.
-                    "2" | "3" => format!("the removal was ended by signal {status}"),
-                    _ => format!(
+                    "2" | "3" => WaitOutcome::Failed(format!("the removal was ended by signal {status}")),
+                    _ => WaitOutcome::Failed(format!(
                         "the removal's unit failed: Result={}, ExecMainStatus={status}",
                         property(&shown, "Result")?
-                    ),
-                });
+                    )),
+                };
             }
             if load == "not-found" || active == "inactive" {
                 break WaitOutcome::Ended;
@@ -559,8 +561,9 @@ fn spawn_finish(exe: &Path, _paths: &Paths) -> Result<Removal> {
         OsStr::new(&unit_arg),
         OsStr::new("-p"),
         OsStr::new("Type=exec"),
-        // Fails the unit unless the removal exited by itself: systemd counts an end by SIGTERM (`systemctl stop`, `kill`)
-        // as clean. No `$EXIT_CODE`: the removal reloads systemd, after which `$$` is not what was written here.
+        // Fails the unit unless the removal exited by itself, so that `Removal::wait` can read how it ended: systemd
+        // counts an end by SIGTERM (`systemctl stop`, `kill`) as clean, and forgets a unit that ended so. No
+        // `$EXIT_CODE`: the removal reloads systemd, after which `$$` is not what was written here.
         OsStr::new("-p"),
         OsStr::new("ExecStopPost=/bin/grep -qzx EXIT_CODE=exited /proc/self/environ"),
         OsStr::new("--"),
