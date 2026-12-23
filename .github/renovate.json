@@ -22,6 +22,17 @@
         "# renovate: depName=(?<depName>\\S+)\\nwstunnel_tag=(?<currentValue>\\S+)\\nwstunnel_commit=(?<currentDigest>[0-9a-f]{40})\\n"
       ],
       "datasourceTemplate": "github-tags"
+    },
+    {
+      "customType": "regex",
+      "description": "An frp bump fails the frp build until frp_sum is updated too",
+      "managerFilePatterns": [
+        "/^scripts/build-frp\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\w+_version=(?<currentValue>\\S+)\\n"
+      ],
+      "extractVersionTemplate": "^v?(?<version>.+)$"
     }
   ],
   "packageRules": [

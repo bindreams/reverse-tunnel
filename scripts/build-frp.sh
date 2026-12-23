@@ -16,7 +16,9 @@ shopt -s inherit_errexit
 source "$(dirname -- "${BASH_SOURCE[0]}")/pack.sh"
 
 frp_module=github.com/fatedier/frp
+# renovate: datasource=github-tags depName=fatedier/frp
 frp_version=0.71.1
+# renovate: datasource=golang-version depName=go
 go_version=1.27.4
 # The module zip's hash, as go.sum writes it. The zip's go.mod fixes each dependency's version; `go install` checks
 # their hashes against the checksum database.
