@@ -332,7 +332,7 @@ for that folder the same way and prints nothing: if it does not finish, look for
 folder (one that runs a file from it holds it as long as it runs) and stop it.
 
 - On Linux and macOS, if the removal is stopped while it runs (`systemctl stop` on its `reverse-tunnel-uninstall-*`
-  unit, or a shutdown), `uninstall` may still print "Removed."; run `sudo reverse-tunnel uninstall` again to finish it.
+  unit, or a shutdown), run `sudo reverse-tunnel uninstall` again to finish it.
   A partial removal may have deleted the `reverse-tunnel` link on the `PATH`: then run it through the installed binary,
   `sudo /usr/local/lib/reverse-tunnel/reverse-tunnel uninstall`, or with any other `reverse-tunnel` binary, such as the
   one you downloaded, if you kept it. If neither the link, the installed binary nor the download is left, download the

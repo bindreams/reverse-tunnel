@@ -882,6 +882,65 @@ fn uninstall_with_nobody_reading_its_output_removes_the_host() {
 
 #[test]
 #[ignore = "installs a real service; CI's platform job runs it"]
+#[cfg(target_os = "linux")]
+fn a_removal_that_is_stopped_halfway_is_a_failure() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let machine = Machine::begin();
+    machine.install(&join_code("tunnel.example.test"));
+    // The service's stop, which the removal waits for, reads from this pipe until the test closes it. `gate` is declared
+    // before `dir`, so the pipe is deleted before it is closed, even on a panic: a late reader fails to open it instead
+    // of waiting for a writer.
+    let gate;
+    let dir = tempfile::tempdir_in("/run").unwrap();
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    let pipe = dir.path().join("gate");
+    output_of("mkfifo", &["-m", "644", pipe.to_str().unwrap()]);
+    gate = fs::OpenOptions::new().read(true).write(true).open(&pipe).unwrap();
+    let _slow_stop = EtcFile::write(
+        "/run/systemd/system/reverse-tunnel.service.d/zz-reverse-tunnel-test.conf",
+        0o644,
+        &format!(
+            "[Service]\nExecStop=/bin/sh -c 'read go < {}'\nTimeoutStopSec=infinity\n",
+            pipe.display()
+        ),
+        None,
+    );
+    output_of("systemctl", &["daemon-reload"]);
+
+    let mut uninstall = Command::new(BIN)
+        .arg("uninstall")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait_until("the removal stops the service, or uninstall ends", || {
+        uninstall.try_wait().unwrap().is_some()
+            || output_of("systemctl", &["show", "-p", "ActiveState", "reverse-tunnel"]).contains("deactivating")
+    });
+    output_of("systemctl", &["stop", "reverse-tunnel-uninstall-*"]);
+
+    let ended = uninstall.wait_with_output().unwrap();
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&ended.stdout),
+        String::from_utf8_lossy(&ended.stderr),
+    );
+    assert!(!ended.status.success(), "{stdout}{stderr}");
+    assert!(!stdout.contains("Removed."), "{stdout}");
+    assert!(stderr.contains("the removal was ended by signal 15"), "{stderr}");
+
+    drop(dir);
+    drop(gate);
+    machine.run_ok({
+        let mut again = Command::new(BIN);
+        again.arg("uninstall");
+        again
+    });
+    assert!(!machine.paths.config_dir.exists());
+}
+
+#[test]
+#[ignore = "installs a real service; CI's platform job runs it"]
 fn uninstall_leaves_nothing() {
     let machine = Machine::begin();
     let before = snapshot(&machine);
