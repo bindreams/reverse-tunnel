@@ -144,6 +144,15 @@ check_upstream_rust() {
     fi
 }
 
+# The runners have the DLL, so nothing else here fails when the flag is lost, as it is once upstream sets rustflags for
+# a target: cargo then ignores build.rustflags.
+check_static_runtime() {
+    if grep -qai vcruntime140 "$1"; then
+        echo "error: $1 needs VCRUNTIME140.dll, which is not part of Windows" >&2
+        exit 1
+    fi
+}
+
 build() {
     local target="$1" out="$2"
     local triple runner profile flags exe kind archive
@@ -169,7 +178,7 @@ build() {
     if [[ "$triple" == aarch64-unknown-linux-musl ]]; then
         export CC_aarch64_unknown_linux_musl=musl-gcc CFLAGS_aarch64_unknown_linux_musl=-mno-outline-atomics
     fi
-    # Links the C runtime in: VCRUNTIME140.dll is not part of Windows, and without it wstunnel.exe does not start.
+    # Links the C runtime in: VCRUNTIME140.dll is not part of Windows.
     # --config joins upstream's build.rustflags; the RUSTFLAGS variable would replace them.
     if [[ "$kind" == windows ]]; then
         flags+=(--config 'build.rustflags=["-Ctarget-feature=+crt-static"]')
@@ -186,6 +195,9 @@ build() {
     # one instead.
     install -m 755 "$CARGO_TARGET_DIR/$triple/$profile/wstunnel$exe" "$out/"
     install -m 644 LICENSE "$out/"
+    if [[ "$kind" == windows ]]; then
+        check_static_runtime "$out/wstunnel.exe"
+    fi
 
     WSTUNNEL_BIN="$out/wstunnel$exe" \
         cargo test --locked -p wstunnel-cli --test stdio --target "$triple" --profile "$profile" "${flags[@]}"
