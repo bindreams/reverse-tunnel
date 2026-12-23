@@ -2,3 +2,6 @@
 # One test at a time: until it execs, a child forked by one test holds another's write descriptor on an executable, and
 # running that executable then fails with ETXTBSY (Linux).
 RUST_TEST_THREADS = "1"
+# cosca calls a function that macOS has from 14.4. An older macOS then refuses the binary at its start, so an `upgrade`
+# there keeps the version it has.
+MACOSX_DEPLOYMENT_TARGET = "14.4"

@@ -34,6 +34,7 @@ use crate::ops::{mark_pending, pending_file};
 use crate::paths::Paths;
 #[cfg(windows)]
 use crate::processes;
+use crate::report::report;
 #[cfg(windows)]
 use crate::schtasks::{self, TaskState};
 #[cfg(windows)]
@@ -279,11 +280,14 @@ fn hand_off(paths: &Paths, exe: &Path, err: &mut impl Write) -> Result<()> {
     // Before `revoke_line` reads from it. `--finish` refuses what this refuses, but only its log would say why.
     make_dir(&paths.config_dir, PUBLIC_DIR)?;
     match revoke_line(paths) {
-        Ok(line) => println!("Revoke this host on the bridge by running:\n    {line}"),
-        Err(why) => eprintln!("{why:#}\nRevoke this host on the bridge by running: uv run ctl revoke <host>"),
+        Ok(line) => output::println_best_effort(&format!("Revoke this host on the bridge by running:\n    {line}")),
+        Err(why) => output::eprintln_best_effort(&format!(
+            "{}\nRevoke this host on the bridge by running: uv run ctl revoke <host>",
+            report(&why)
+        )),
     }
     // Before the removal starts: over the tunnel it can cut the session before anything is printed after.
-    println!("Its log will be {}.", removal_log(paths));
+    output::println_best_effort(&format!("Its log will be {}.", removal_log(paths)));
     // `--finish` takes the lock itself. An `install` that takes it first is removed with the rest.
     drop(lock);
     let removal = spawn_finish(exe, paths).with_context(|| not_started(&rerun_uninstall(paths)))?;
@@ -338,7 +342,7 @@ fn show_log(paths: &Paths, err: &mut impl Write) {
         Err(why) => Err(why).with_context(|| format!("reading {}", log.display())),
     };
     if let Err(why) = shown {
-        output::writeln_best_effort(err, &format!("{why:#}"));
+        output::writeln_best_effort(err, &report(&why));
     }
 }
 
@@ -359,7 +363,7 @@ fn delete_log_if_empty(paths: &Paths) {
         Err(err) => Err(err).with_context(|| format!("reading {}", log.display())),
     };
     if let Err(err) = deleted {
-        output::eprintln_best_effort(&format!("{err:#}"));
+        output::eprintln_best_effort(&report(&err));
     }
 }
 
@@ -467,7 +471,7 @@ impl Removal {
             _ => self.unit.as_str(),
         };
         if let Err(err) = command::run(&["systemctl", "reset-failed", ended]) {
-            output::eprintln_best_effort(&format!("could not clear the removal's failed unit: {err:#}"));
+            output::eprintln_best_effort(&format!("could not clear the removal's failed unit: {}", report(&err)));
         }
         Ok(outcome)
     }
@@ -616,34 +620,35 @@ fn spawn_finish(exe: &Path, paths: &Paths) -> Result<Removal> {
     Ok(Removal(child))
 }
 
-/// `exe` as a single-quoted sh word, or `None` for a path that is not UTF-8 and so cannot be printed as it is.
+/// The sh command that runs `exe` as root with `args`, or `None` for a path that is not UTF-8 and so cannot be printed
+/// as it is.
 #[cfg(not(windows))]
-fn quoted_exe(exe: &Path) -> Option<String> {
-    Some(format!("'{}'", exe.to_str()?.replace('\'', r"'\''")))
+fn command_line(exe: &Path, args: &str) -> Option<String> {
+    Some(format!("sudo '{}' {args}", exe.to_str()?.replace('\'', r"'\''")))
 }
 
-/// `exe` as a single-quoted PowerShell string, so that `$` and backticks stay literal, with each quote PowerShell ends
-/// such a string at doubled; `None` for a path that is not Unicode and so cannot be printed as it is.
+/// The PowerShell command that runs `exe` with `args`, or `None` for a path that is not Unicode and so cannot be printed
+/// as it is. The path is a single-quoted string, so that `$` and backticks stay literal, with each quote PowerShell ends
+/// such a string at doubled.
 #[cfg(windows)]
-fn quoted_exe(exe: &Path) -> Option<String> {
-    let mut quoted = String::from("'");
+fn command_line(exe: &Path, args: &str) -> Option<String> {
+    let mut quoted = String::new();
     for c in exe.to_str()?.chars() {
         if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
             quoted.push(c);
         }
         quoted.push(c);
     }
-    quoted.push('\'');
-    Some(quoted)
+    Some(format!("& '{quoted}' {args}"))
 }
 
 /// How to run `install` again with `flags`: by `exe`, the binary being run, with `sudo`.
 #[cfg(not(windows))]
 fn rerun_install(exe: &Path, flags: &[String]) -> String {
-    let flags = flags.join(" ");
-    match quoted_exe(exe) {
-        Some(exe) => format!("run `sudo {exe} install {flags}`"),
-        None => format!("run `install {flags}` with `sudo` and this binary"),
+    let args = format!("install {}", flags.join(" "));
+    match command_line(exe, &args) {
+        Some(command) => format!("run `{command}`"),
+        None => format!("run `{args}` with `sudo` and this binary"),
     }
 }
 
@@ -651,10 +656,10 @@ fn rerun_install(exe: &Path, flags: &[String]) -> String {
 /// spans many lines and can pass cmd.exe's 8,191-character limit; PowerShell takes both.
 #[cfg(windows)]
 fn rerun_install(exe: &Path, flags: &[String]) -> String {
-    let flags = flags.join(" ");
-    match quoted_exe(exe) {
-        Some(exe) => format!("run `& {exe} install {flags}` in an elevated PowerShell"),
-        None => format!("run `install {flags}` with this binary in an elevated PowerShell"),
+    let args = format!("install {}", flags.join(" "));
+    match command_line(exe, &args) {
+        Some(command) => format!("run `{command}` in an elevated PowerShell"),
+        None => format!("run `{args}` with this binary in an elevated PowerShell"),
     }
 }
 
@@ -663,7 +668,8 @@ fn rerun_install(exe: &Path, flags: &[String]) -> String {
 pub fn rerun_uninstall(paths: &Paths) -> String {
     let exe = service::exe(paths);
     if exe.exists() {
-        format!("run `sudo {} uninstall`", exe.display())
+        let command = command_line(&exe, "uninstall").expect("Paths::system() guarantees Unicode");
+        format!("run `{command}`")
     } else {
         "run `uninstall` with `sudo` and any `reverse-tunnel` binary (the installed one is gone)".to_string()
     }
@@ -683,16 +689,16 @@ pub fn rerun_uninstall(paths: &Paths) -> String {
     }
     // Advice: a folder that cannot be listed has no image to name.
     let images = leftovers::images_of_the_binary(paths).unwrap_or_default();
-    if images.is_empty() {
+    let by_image: Vec<_> = images
+        .iter()
+        .filter_map(|image| Some(format!("`{}`", command_line(image, "uninstall")?)))
+        .collect();
+    if by_image.is_empty() {
         return "run `uninstall` in an elevated prompt with any `reverse-tunnel` binary (the installed one is gone)"
             .to_string();
     }
-    let by_image: Vec<_> = images
-        .iter()
-        .map(|image| format!("`\"{}\" uninstall`", image.display()))
-        .collect();
     format!(
-        "run {} in an elevated prompt (the installed binary is gone)",
+        "run {} in an elevated PowerShell (the installed binary is gone)",
         by_image.join(" or ")
     )
 }
@@ -790,7 +796,11 @@ fn remove_link(paths: &Paths) -> Result<()> {
             fs::remove_file(link).with_context(|| format!("removing {}", link.display()))
         }
         Ok(target) => {
-            eprintln!("Leaving {}: it points to {}.", link.display(), target.display());
+            output::eprintln_best_effort(&format!(
+                "Leaving {}: it points to {}.",
+                link.display(),
+                target.display()
+            ));
             Ok(())
         }
         Err(err) if matches!(err.kind(), ErrorKind::NotFound | ErrorKind::InvalidInput) => Ok(()),
@@ -834,13 +844,17 @@ fn remove_saying_what_it_moved_aside(path: &Path, leftover_dir: &Path) -> Result
 #[cfg(windows)]
 fn delete_leftover_images_at_reboot(paths: &Paths) {
     let images = leftovers::images(paths).unwrap_or_else(|err| {
-        output::eprintln_best_effort(&format!("{err:#}: nothing is scheduled for deletion at the next boot"));
+        output::eprintln_best_effort(&format!(
+            "{}: nothing is scheduled for deletion at the next boot",
+            report(&err)
+        ));
         Vec::new()
     });
     for image in images {
         if let Err(err) = delete_at_reboot(&image) {
             output::eprintln_best_effort(&format!(
-                "{err:#}: it stays after a reboot until it is deleted by hand or by a later removal"
+                "{}: it stays after a reboot until it is deleted by hand or by a later removal",
+                report(&err)
             ));
         }
     }
@@ -944,7 +958,7 @@ fn sweep_old_images(paths: &Paths, registered: &Path) -> Vec<anyhow::Error> {
 #[cfg(windows)]
 fn say_kept(kept: Vec<anyhow::Error>) {
     for err in kept {
-        output::eprintln_best_effort(&format!("{err:#}"));
+        output::eprintln_best_effort(&report(&err));
     }
 }
 
@@ -1310,8 +1324,9 @@ fn pick_up<I: BufRead, O: Write, P: Write>(
     match failed.marker {
         Ok(()) => Err(err.context(format!("run `reverse-tunnel install` again to retry; {restart_failed}"))),
         Err(write) => Err(err.context(format!(
-            "the marker for retrying the restart could not be written ({write:#}): the next `install` will not \
-            notice, so run `reverse-tunnel restart`; {restart_failed}"
+            "the marker for retrying the restart could not be written ({}): the next `install` will not notice, so \
+            run `reverse-tunnel restart`; {restart_failed}",
+            report(&write)
         ))),
     }
 }

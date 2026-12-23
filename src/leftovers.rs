@@ -15,6 +15,7 @@ use crate::files::{
     same_name, split_once, strip_prefix,
 };
 use crate::paths::Paths;
+use crate::report::report;
 use crate::service;
 
 /// What a leftover's name starts with.
@@ -72,7 +73,10 @@ pub fn move_aside(path: &Path, leftovers: &Path) -> Result<PathBuf> {
 /// The error for a delete or replace that Windows `refused` and whose move aside (`moving`) failed too. It has both OS
 /// answers, and `refused` stays the source, so `is_access_denied` and `root_cause` still reach it.
 pub fn refused_and_not_moved(refused: anyhow::Error, moving: &anyhow::Error) -> anyhow::Error {
-    refused.context(format!("moving it aside failed ({moving:#}), after this refusal"))
+    refused.context(format!(
+        "moving it aside failed ({}), after this refusal",
+        report(moving)
+    ))
 }
 
 /// The leftovers, sorted by path.

@@ -480,7 +480,7 @@ fn persist_over(file: tempfile::NamedTempFile, dest: &Path) -> Result<(), tempfi
 /// that is decided per call, as std's POSIX delete does it, since the answer belongs to a file system. Every other
 /// error is `rename_over`'s, unchanged. On that fallback `MoveFileExW` answers 5, not 32, for a `dest` that another
 /// process holds open without delete sharing, so that holder is not waited on (see `OpenElsewhere`), and it refuses a
-/// `dest` held open with delete sharing. See issue #85 for older systems.
+/// `dest` held open with delete sharing.
 #[cfg(windows)]
 fn persist_over(mut file: tempfile::NamedTempFile, dest: &Path) -> Result<(), tempfile::PersistError> {
     match rename_over(file.as_file(), file.path(), dest) {
