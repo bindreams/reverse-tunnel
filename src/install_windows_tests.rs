@@ -121,6 +121,33 @@ fn the_rerun_advice_does_not_name_a_leftover_that_was_another_program() {
     );
 }
 
+#[test]
+fn the_rerun_advice_escapes_a_quote_and_leaves_out_a_leftover_it_cannot_print() {
+    use std::os::windows::ffi::OsStringExt;
+    let (dir, mut paths) = installed();
+    let programs = dir.path().join("it's");
+    fs::create_dir(&programs).unwrap();
+    paths.bin_dir = programs.join("bin");
+    let mut unprintable = OsString::from(".reverse-tunnel.");
+    unprintable.push(OsString::from_wide(&[0xD800]));
+    unprintable.push(".reverse-tunnel.exe");
+    fs::write(programs.join(unprintable), "").unwrap();
+
+    assert_eq!(
+        rerun_uninstall(&paths),
+        "run `uninstall` in an elevated prompt with any `reverse-tunnel` binary (the installed one is gone)"
+    );
+
+    fs::write(leftover_in(&programs, "a", "reverse-tunnel.exe"), "").unwrap();
+    assert_eq!(
+        rerun_uninstall(&paths),
+        format!(
+            r"run `& '{}\it''s\.reverse-tunnel.a.reverse-tunnel.exe' uninstall` in an elevated PowerShell (the installed binary is gone)",
+            dir.path().display()
+        )
+    );
+}
+
 /// The deleted directory that holds `dir`, by the name `paths` gives it.
 fn holder(paths: &Paths, dir: &Path) -> Option<PathBuf> {
     deleted_dir_holding(paths, dir).unwrap()
@@ -586,8 +613,8 @@ fn the_command_calls_a_binary_path_with_a_space_through_the_call_operator() {
 #[test]
 fn a_quoted_binary_path_keeps_dollar_signs_backticks_and_quotes_literal() {
     assert_eq!(
-        quoted_exe(Path::new(r"C:\Tools\rt$new`x\it's\reverse-tunnel.exe")).unwrap(),
-        r"'C:\Tools\rt$new`x\it''s\reverse-tunnel.exe'"
+        command_line(Path::new(r"C:\Tools\rt$new`x\it's\reverse-tunnel.exe"), "uninstall").unwrap(),
+        r"& 'C:\Tools\rt$new`x\it''s\reverse-tunnel.exe' uninstall"
     );
 }
 
@@ -595,11 +622,12 @@ fn a_quoted_binary_path_keeps_dollar_signs_backticks_and_quotes_literal() {
 #[test]
 fn a_quoted_binary_path_doubles_typographic_single_quotes() {
     assert_eq!(
-        quoted_exe(Path::new(
-            "C:\\Jane\u{2019}s PC\\\u{2018}\u{201A}\u{201B}\\reverse-tunnel.exe"
-        ))
+        command_line(
+            Path::new("C:\\Jane\u{2019}s PC\\\u{2018}\u{201A}\u{201B}\\reverse-tunnel.exe"),
+            "uninstall"
+        )
         .unwrap(),
-        "'C:\\Jane\u{2019}\u{2019}s PC\\\u{2018}\u{2018}\u{201A}\u{201A}\u{201B}\u{201B}\\reverse-tunnel.exe'"
+        "& 'C:\\Jane\u{2019}\u{2019}s PC\\\u{2018}\u{2018}\u{201A}\u{201A}\u{201B}\u{201B}\\reverse-tunnel.exe' uninstall"
     );
 }
 
