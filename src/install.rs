@@ -564,6 +564,8 @@ fn spawn_finish(exe: &Path, _paths: &Paths) -> Result<Removal> {
         // Fails the unit unless the removal exited by itself, so that `Removal::wait` can read how it ended: systemd
         // counts an end by SIGTERM (`systemctl stop`, `kill`) as clean, and forgets a unit that ended so. No
         // `$EXIT_CODE`: the removal reloads systemd, after which `$$` is not what was written here.
+        // Without a `/bin/grep` that has `-z` the hook always fails; if `uninstall` is no longer waiting, a finished
+        // removal's unit then stays listed as failed until `systemctl reset-failed` or a reboot.
         OsStr::new("-p"),
         OsStr::new("ExecStopPost=/bin/grep -qzx EXIT_CODE=exited /proc/self/environ"),
         OsStr::new("--"),
