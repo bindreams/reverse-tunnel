@@ -860,6 +860,26 @@ fn uninstall_survives_logind_session_end() {
     );
 }
 
+/// As when the session that ran it has ended: nobody reads what it prints.
+#[test]
+#[ignore = "installs a real service; CI's platform job runs it"]
+fn uninstall_with_nobody_reading_its_output_removes_the_host() {
+    let machine = Machine::begin();
+    machine.install(&join_code("tunnel.example.test"));
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+
+    let status = Command::new(BIN)
+        .arg("uninstall")
+        .stdout(writer.try_clone().unwrap())
+        .stderr(writer)
+        .status()
+        .unwrap();
+
+    assert!(status.success(), "{status}");
+    assert!(!machine.paths.config_dir.exists());
+}
+
 #[test]
 #[ignore = "installs a real service; CI's platform job runs it"]
 fn uninstall_leaves_nothing() {
