@@ -376,7 +376,7 @@ fn install_is_refused_after_a_removal_that_could_not_delete_the_logs() {
 
 #[test]
 fn install_refused_during_an_uninstall_says_how_to_run_it_again() {
-    let machine = Machine::new();
+    let mut machine = Machine::new();
     fs::write(uninstalling_file(&machine.paths), "").unwrap();
     let opts = InstallOpts {
         host: None,
@@ -387,11 +387,13 @@ fn install_refused_during_an_uninstall_says_how_to_run_it_again() {
     assert!(err.contains(&rerun_uninstall(&machine.paths)), "{err}");
     assert!(err.contains("`uninstall` with `sudo` and any"), "{err}");
 
+    let root = machine.paths.bin_dir.clone();
+    machine.paths.bin_dir = root.join("it's");
     fs::create_dir_all(&machine.paths.bin_dir).unwrap();
     fs::write(service::exe(&machine.paths), "").unwrap();
     assert_eq!(
         rerun_uninstall(&machine.paths),
-        format!("run `sudo {} uninstall`", service::exe(&machine.paths).display())
+        format!(r"run `sudo '{}/it'\''s/reverse-tunnel' uninstall`", root.display())
     );
 }
 
@@ -485,8 +487,8 @@ fn the_command_quotes_a_binary_path_with_a_space_or_a_quote() {
 #[test]
 fn a_quoted_binary_path_keeps_dollar_signs_backticks_and_quotes_literal() {
     assert_eq!(
-        quoted_exe(Path::new("/opt/rt$x`y/it's/reverse-tunnel")).unwrap(),
-        r"'/opt/rt$x`y/it'\''s/reverse-tunnel'"
+        command_line(Path::new("/opt/rt$x`y/it's/reverse-tunnel"), "uninstall").unwrap(),
+        r"sudo '/opt/rt$x`y/it'\''s/reverse-tunnel' uninstall"
     );
 }
 

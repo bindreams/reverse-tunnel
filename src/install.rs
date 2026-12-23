@@ -607,34 +607,35 @@ fn spawn_finish(exe: &Path, paths: &Paths) -> Result<Removal> {
     Ok(Removal(child))
 }
 
-/// `exe` as a single-quoted sh word, or `None` for a path that is not UTF-8 and so cannot be printed as it is.
+/// The sh command that runs `exe` as root with `args`, or `None` for a path that is not UTF-8 and so cannot be printed
+/// as it is.
 #[cfg(not(windows))]
-fn quoted_exe(exe: &Path) -> Option<String> {
-    Some(format!("'{}'", exe.to_str()?.replace('\'', r"'\''")))
+fn command_line(exe: &Path, args: &str) -> Option<String> {
+    Some(format!("sudo '{}' {args}", exe.to_str()?.replace('\'', r"'\''")))
 }
 
-/// `exe` as a single-quoted PowerShell string, so that `$` and backticks stay literal, with each quote PowerShell ends
-/// such a string at doubled; `None` for a path that is not Unicode and so cannot be printed as it is.
+/// The PowerShell command that runs `exe` with `args`, or `None` for a path that is not Unicode and so cannot be printed
+/// as it is. The path is a single-quoted string, so that `$` and backticks stay literal, with each quote PowerShell ends
+/// such a string at doubled.
 #[cfg(windows)]
-fn quoted_exe(exe: &Path) -> Option<String> {
-    let mut quoted = String::from("'");
+fn command_line(exe: &Path, args: &str) -> Option<String> {
+    let mut quoted = String::new();
     for c in exe.to_str()?.chars() {
         if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
             quoted.push(c);
         }
         quoted.push(c);
     }
-    quoted.push('\'');
-    Some(quoted)
+    Some(format!("& '{quoted}' {args}"))
 }
 
 /// How to run `install` again with `flags`: by `exe`, the binary being run, with `sudo`.
 #[cfg(not(windows))]
 fn rerun_install(exe: &Path, flags: &[String]) -> String {
-    let flags = flags.join(" ");
-    match quoted_exe(exe) {
-        Some(exe) => format!("run `sudo {exe} install {flags}`"),
-        None => format!("run `install {flags}` with `sudo` and this binary"),
+    let args = format!("install {}", flags.join(" "));
+    match command_line(exe, &args) {
+        Some(command) => format!("run `{command}`"),
+        None => format!("run `{args}` with `sudo` and this binary"),
     }
 }
 
@@ -642,10 +643,10 @@ fn rerun_install(exe: &Path, flags: &[String]) -> String {
 /// spans many lines and can pass cmd.exe's 8,191-character limit; PowerShell takes both.
 #[cfg(windows)]
 fn rerun_install(exe: &Path, flags: &[String]) -> String {
-    let flags = flags.join(" ");
-    match quoted_exe(exe) {
-        Some(exe) => format!("run `& {exe} install {flags}` in an elevated PowerShell"),
-        None => format!("run `install {flags}` with this binary in an elevated PowerShell"),
+    let args = format!("install {}", flags.join(" "));
+    match command_line(exe, &args) {
+        Some(command) => format!("run `{command}` in an elevated PowerShell"),
+        None => format!("run `{args}` with this binary in an elevated PowerShell"),
     }
 }
 
@@ -654,7 +655,8 @@ fn rerun_install(exe: &Path, flags: &[String]) -> String {
 pub fn rerun_uninstall(paths: &Paths) -> String {
     let exe = service::exe(paths);
     if exe.exists() {
-        format!("run `sudo {} uninstall`", exe.display())
+        let command = command_line(&exe, "uninstall").expect("Paths::system() guarantees Unicode");
+        format!("run `{command}`")
     } else {
         "run `uninstall` with `sudo` and any `reverse-tunnel` binary (the installed one is gone)".to_string()
     }
@@ -674,16 +676,16 @@ pub fn rerun_uninstall(paths: &Paths) -> String {
     }
     // Advice: a folder that cannot be listed has no image to name.
     let images = leftovers::images_of_the_binary(paths).unwrap_or_default();
-    if images.is_empty() {
+    let by_image: Vec<_> = images
+        .iter()
+        .filter_map(|image| Some(format!("`{}`", command_line(image, "uninstall")?)))
+        .collect();
+    if by_image.is_empty() {
         return "run `uninstall` in an elevated prompt with any `reverse-tunnel` binary (the installed one is gone)"
             .to_string();
     }
-    let by_image: Vec<_> = images
-        .iter()
-        .map(|image| format!("`\"{}\" uninstall`", image.display()))
-        .collect();
     format!(
-        "run {} in an elevated prompt (the installed binary is gone)",
+        "run {} in an elevated PowerShell (the installed binary is gone)",
         by_image.join(" or ")
     )
 }
