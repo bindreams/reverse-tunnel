@@ -169,6 +169,11 @@ build() {
     if [[ "$triple" == aarch64-unknown-linux-musl ]]; then
         export CC_aarch64_unknown_linux_musl=musl-gcc CFLAGS_aarch64_unknown_linux_musl=-mno-outline-atomics
     fi
+    # Links the C runtime in: VCRUNTIME140.dll is not part of Windows, and without it wstunnel.exe does not start.
+    # --config joins upstream's build.rustflags; the RUSTFLAGS variable would replace them.
+    if [[ "$kind" == windows ]]; then
+        flags+=(--config 'build.rustflags=["-Ctarget-feature=+crt-static"]')
+    fi
 
     cd "$src"
     # Fits upstream's Cargo.lock to the patched manifests.
