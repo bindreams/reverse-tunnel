@@ -46,7 +46,10 @@ jobs:
       - name: Read the targets from the script
         id: matrix
         shell: bash
-        run: echo "matrix=$(bash scripts/build-wstunnel.sh --matrix)" | tee -a "$GITHUB_OUTPUT"
+        run: |
+          # Assigned first, so that a failing script fails the step.
+          matrix="$(bash scripts/build-wstunnel.sh --matrix)"
+          echo "matrix=$matrix" | tee -a "$GITHUB_OUTPUT"
 
   build:
     name: Build (${{ matrix.target }})
