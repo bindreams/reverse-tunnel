@@ -226,6 +226,52 @@ fn uninstall_prints_revoke_line() {
     assert_eq!(revoke_line(&machine.paths).unwrap(), "uv run ctl revoke myhost");
 }
 
+/// `hand_off` with a binary that is not there. macOS only: elsewhere the start asks the system's service manager.
+#[cfg(target_os = "macos")]
+fn a_removal_that_cannot_start(machine: &Machine) -> anyhow::Error {
+    hand_off(&machine.paths, &machine.dir.path().join("no-such-binary")).unwrap_err()
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_removal_that_cannot_start_leaves_install_allowed() {
+    let machine = Machine::new();
+    machine.settings(Some("myhost"), Some(CODE));
+
+    a_removal_that_cannot_start(&machine);
+
+    refuse_while_uninstalling(&machine.paths).unwrap();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_removal_that_cannot_start_says_so_and_how_to_run_uninstall_again() {
+    let machine = Machine::new();
+
+    let err = a_removal_that_cannot_start(&machine);
+
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "the removal may not have started; to try again {}",
+            rerun_uninstall(&machine.paths)
+        )
+    );
+}
+
+/// By `uninstall` itself: the removal's own refusal is only in its log. A file stands for whatever no install made.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_config_dir_that_no_install_made_is_refused_before_the_removal_starts() {
+    let machine = Machine::new();
+    fs::remove_dir_all(&machine.paths.config_dir).unwrap();
+    fs::write(&machine.paths.config_dir, "").unwrap();
+
+    let err = a_removal_that_cannot_start(&machine);
+
+    assert!(err.to_string().ends_with("is not a directory"), "{err}");
+}
+
 #[test]
 fn install_refused_during_an_uninstall_says_how_to_run_it_again() {
     let machine = Machine::new();
