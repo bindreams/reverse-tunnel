@@ -1,5 +1,4 @@
 import base64
-import fcntl
 import json
 import os
 import re
@@ -39,6 +38,8 @@ sys.exit(cli.main(sys.argv[1:]))
 @pytest.fixture
 def bridge(tmp_path, monkeypatch):
     """A bridge folder (the cwd) holding `.env`; Docker and DNS are faked. Returns the list of `compose_up` calls."""
+    if sys.platform == "win32":
+        pytest.skip("ctl does not run on Windows")
     (tmp_path / ".env").write_text(f"TUNNEL_DOMAIN={T}\n")
     monkeypatch.chdir(tmp_path)
     reloads = []
@@ -63,6 +64,8 @@ def docker_down(folder, build=False):
 @pytest.fixture
 def docker(tmp_path, monkeypatch):
     """A fake `docker`, alone on PATH: logs its arguments, prints $FAKE_STDOUT and $FAKE_STDERR, exits $FAKE_EXIT."""
+    if sys.platform == "win32":
+        pytest.skip("needs Unix: the fake docker is a /bin/sh script")
     exe = tmp_path / "bin" / "docker"
     exe.parent.mkdir()
     exe.write_text(
@@ -498,6 +501,8 @@ def test_every_command_and_argument_has_help(name, capsys):
 def test_bring_up_holds_the_state_lock(inited, monkeypatch):
     ran = []
 
+    import fcntl
+
     def up(folder, build=False):
         ran.append(folder)
         fd = os.open("state/lock", os.O_RDWR)
@@ -573,6 +578,8 @@ def test_list_asks_frps_after_the_bring_up(inited, monkeypatch):
 
 def test_list_asks_frps_with_the_registry_lock_released(inited, monkeypatch, capsys):
     cli.main(["add", "web", H])
+
+    import fcntl
 
     def ask(folder):
         fd = os.open("state/lock", os.O_RDWR)

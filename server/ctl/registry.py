@@ -1,5 +1,4 @@
 import contextlib
-import fcntl
 import io
 import os
 import re
@@ -67,6 +66,8 @@ def _open_lock(path: Path) -> int:
 @contextmanager
 def locked(state_dir: Path) -> Iterator[None]:
     """Hold the exclusive state lock, waiting for as long as another holder keeps it."""
+    import fcntl  # Unix only; imported here so the rest of the module works without it
+
     fd = _open_lock(state_dir / "lock")
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)

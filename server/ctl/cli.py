@@ -266,6 +266,8 @@ def _registry(call, path, *args):
 
 
 def _run(args) -> None:
+    if sys.platform == "win32":
+        raise CtlError("ctl does not run on Windows: run it on the bridge's Linux server")
     command = COMMANDS[args.command]
     if command.bootstrap:
         if not ENV.is_file():
