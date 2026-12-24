@@ -113,6 +113,15 @@ Clients need [wstunnel](https://github.com/erebe/wstunnel) on their `PATH`:
 - **Linux and macOS:** wstunnel 11.1.0 from upstream's [releases](https://github.com/erebe/wstunnel/releases),
   `brew install wstunnel`, or the same release as above, whose patches leave the client unchanged there.
 
+On a new Windows installation, have Windows itself connect to the host's name once, with your host and tunnel domain:
+
+```powershell
+Invoke-WebRequest -UseBasicParsing https://ssh.myhost.tunnel.example.com
+```
+
+The request ends in an error, but it makes Windows add the root of the bridge's certificate to its certificate store.
+wstunnel only reads that store: while the root is missing, it refuses the bridge without naming the reason.
+
 Then add this to `~/.ssh/config`, with the host's name in place of `myhost` and the tunnel domain in place of
 `tunnel.example.com`:
 
@@ -128,9 +137,10 @@ frames that `--websocket-mask-frame` sends. `--connection-retry-max-backoff 10s`
 when the bridge cannot be reached; wstunnel's default keeps retrying for 5 minutes. The host ignores the destination
 after `stdio://`: the name the client connects to picks the service.
 
-`--websocket-ping-frequency 0s` turns off wstunnel's pings: after the client has been suspended for a few minutes, as a
-laptop is in sleep, wstunnel sends every missed ping at once and closes a working session. ssh's `ServerAliveInterval
-30` keeps an idle connection alive instead.
+`--websocket-ping-frequency 0s` turns off wstunnel's pings: once wstunnel has been stopped for a few minutes, as by
+Windows going to sleep or by ctrl+z on Linux and macOS, it sends every missed ping at once and closes a working session.
+With pings on, it also closes a connection whose local program stops reading for about two minutes while data is
+arriving. ssh's `ServerAliveInterval 30` keeps an idle connection alive instead.
 
 `--dns-resolver system://0.0.0.0` makes wstunnel look the bridge up through the operating system. By default it queries
 DNS servers itself, on Linux and macOS only those in `/etc/resolv.conf`, which misses the per-domain resolvers macOS
@@ -148,8 +158,20 @@ Another WebSocket client works if it sends the service's public name (`<service>
 masked binary messages of up to 1 MiB. websocat 1.14.2 with `--binary` does, but on Windows it stops sending partway
 through a long upload ([#143](https://github.com/bindreams/reverse-tunnel/issues/143)).
 
-`ssh myhost` now reaches the host's sshd, at its `ssh` service (when it is `type: tcp`, whatever its port). Any other
-TCP service the host publishes (`type: tcp`, below) is reached the same way, at its own `<service>.<host>.T`.
+`ssh myhost` now reaches the host's sshd, at its `ssh` service (when it is `type: tcp`, whatever its port).
+
+For any other TCP service the host publishes (`type: tcp`, below), wstunnel opens a port on the client and forwards each
+connection to the service's own `<service>.<host>.T`. For a PostgreSQL server published as `postgres`:
+
+```sh
+wstunnel client --log-lvl WARN --connection-retry-max-backoff 10s --dns-resolver system://0.0.0.0 --tls-verify-certificate --websocket-mask-frame --websocket-ping-frequency 0s -L tcp://127.0.0.1:5432:localhost:1 wss://postgres.myhost.tunnel.example.com
+```
+
+While the command runs, connect the database client to `127.0.0.1`, port 5432. The local port can be any free one from
+1024 up. wstunnel requires the destination after it (`localhost:1`), and the host ignores it.
+
+The tunnel closes a connection in both directions as soon as either side finishes sending. A program that ends its
+request by closing its sending side, as `nc -N` does, can lose the answer.
 
 ## Publish another service
 
@@ -174,6 +196,10 @@ published at `jellyfin.<host>.T`; the `default` service also at `<host>.T`.
     port: 8096
     type: http
 ```
+
+Anyone who can reach the bridge can connect to a published service, so it must authenticate its users itself. The host
+connects to a `tcp` service from `127.0.0.1`: a service that lets local connections in without a password, as PostgreSQL
+does with a `trust` line for `127.0.0.1` in `pg_hba.conf`, lets everyone in.
 
 Edit `config.yaml`, then `sudo reverse-tunnel restart`: it checks the file first, as the service's account, and works
 over the tunnel. The service's account is `reverse-tunnel` on Linux and `_reverse-tunnel` on macOS. That account must

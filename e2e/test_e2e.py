@@ -14,6 +14,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import socket
@@ -66,12 +67,26 @@ def http_service(name: str, port: int) -> str:
     return f"  {name}:\n    port: {port}\n    type: http\n"
 
 
+def readme_block(pattern: str, marker: str) -> str:
+    """What `pattern` captures in the README, where it must match exactly once and hold `marker`."""
+    blocks = re.findall(pattern, (ROOT / "README.md").read_text(), re.DOTALL | re.MULTILINE)
+    assert len(blocks) == 1, f"README.md must have exactly one block matching {pattern!r}, has {len(blocks)}"
+    assert marker in blocks[0], f"README's block lacks {marker!r}: it changed shape"
+    return blocks[0]
+
+
 def client_template() -> str:
     """The README's only `ssh-config` fenced block, filled in for HOST on the bridge T."""
-    blocks = re.findall(r"^```ssh-config\n(.*?)^```$", (ROOT / "README.md").read_text(), re.DOTALL | re.MULTILINE)
-    assert len(blocks) == 1, f"README.md must have exactly one ssh-config block, has {len(blocks)}"
-    assert "myhost" in blocks[0], "README's ssh-config block lacks `myhost`: the template changed shape"
-    return blocks[0].replace("myhost", HOST).replace("tunnel.example.com", T)
+    block = readme_block(r"^```ssh-config\n(.*?)^```$", "myhost")
+    return block.replace("myhost", HOST).replace("tunnel.example.com", T)
+
+
+def forward_command() -> tuple[list[str], int]:
+    """The README's port-forwarding `wstunnel client` command, aimed at HOST's ssh service, and its local port."""
+    name, local = "postgres.myhost.tunnel.example.com", "tcp://127.0.0.1:5432:"
+    block = readme_block(r"^```sh\n(wstunnel client [^\n]*)\n```$", name)
+    assert local in block, f"README's wstunnel command lacks {local!r}: it changed shape"
+    return shlex.split(block.replace(name, f"ssh.{HOST}.{T}")), 5432
 
 
 def run(*args, cwd=None, env=None, check=True, input=None) -> subprocess.CompletedProcess:
@@ -440,6 +455,32 @@ def test_template_gives_up_on_an_unreachable_bridge(stack, registered):
                           timeout=120)
     assert done.returncode != 0, done
     assert time.monotonic() - started < 60, "wstunnel kept retrying past the template's backoff cap"
+
+
+def test_forwarded_port_carries_a_tcp_service(stack, registered):
+    """The README's command for a non-ssh service carries data both ways; the host's sshd stands in for the service."""
+    command, port = forward_command()
+    cmd, env = stack.ssh_command("sha256sum")
+    # ssh connects to the forwarded port itself. A command-line option wins over the config file's.
+    cmd = [cmd[0], "-oProxyCommand=none", "-oHostName=127.0.0.1", f"-oPort={port}", *cmd[1:]]
+    data = secrets.token_bytes(1 << 20)
+    wait_until(stack.ssh_works)
+    forward = subprocess.Popen(command, env=env)
+
+    def listening():
+        assert forward.poll() is None, f"wstunnel ended with {forward.returncode}"
+        return _try(socket.create_connection, ("127.0.0.1", port))
+
+    try:
+        wait_until(listening).close()
+        # The port outlives the first connection.
+        for _ in range(2):
+            done = subprocess.run(cmd, env=env, input=data, capture_output=True, timeout=60)
+            assert done.returncode == 0, done.stderr
+            assert done.stdout.split()[0].decode() == hashlib.sha256(data).hexdigest()
+    finally:
+        forward.kill()
+        forward.wait()
 
 
 def test_status_and_list_show_the_host_connected(stack, registered, other):
