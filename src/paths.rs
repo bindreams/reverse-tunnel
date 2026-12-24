@@ -83,6 +83,8 @@ impl Paths {
         for dir in [&bin_dir, &config_dir, &log_dir] {
             ensure!(dir.to_str().is_some(), "{} is not valid Unicode", dir.display());
         }
+        // Windows allows both characters in a path, but they get here only if an administrator moved Program Files,
+        // which Microsoft does not support (KB 933700): so a refusal, and no mention in the README.
         #[cfg(windows)]
         ensure!(
             !bin_dir.to_string_lossy().contains(['%', ';']),

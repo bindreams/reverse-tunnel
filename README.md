@@ -81,28 +81,19 @@ By default the host publishes SSH (port 22): the host is reachable at `<host>.T`
 changes only what differs.
 
 **Windows**: download the binary, then run `install` and the other commands that say `sudo` from an administrator
-terminal (right-click Terminal or PowerShell, "Run as administrator"), without `sudo`: Windows' `sudo` opens a new window
-that closes before the output can be read. The service runs as `NT SERVICE\reverse-tunnel`, the host's files are in `%ProgramFiles%\reverse-tunnel` and
-`%ProgramData%\reverse-tunnel`, and `install` puts `%ProgramFiles%\reverse-tunnel` on the system `PATH`: open a new shell
-to run `reverse-tunnel` (on the desktop, sign out and in; an SSH session sees it at once). `install` edits the `PATH` as
-every installer does, by reading it and writing it back: another program that edits it at the same moment can lose one of
-the two edits, and running that program's installer again restores its entry. `install` and `uninstall` match an entry
-only if it equals the folder's full path exactly: one written another way (other case, a trailing backslash,
-`%ProgramFiles%`) is not ours, so `install` adds ours beside it and `uninstall` leaves it. Every `reverse-tunnel`
-command except `--help` and `--version` fails if the path of the Program Files folder contains `%` or `;`: Windows
-reads `%` as a variable in the commands that finish `uninstall` and in the system `PATH`, and `;` separates the entries
-of the system `PATH`. v0.1.5 and earlier installed under a path with `;`, and each `install` and `upgrade` added
-another copy of the entry to the system `PATH`: remove such an installation with v0.1.5 from the [releases
-page](https://github.com/bindreams/reverse-tunnel/releases), then delete the pieces of every copy by hand.
-`install` and `restart` reset the ACLs of what `run` reads (the binaries, `config.yaml`,
-`bridge.pem`, the two token files), the other files in the install folder, and the four folders (install, data,
-`secrets`, `logs`) to the ones `install` gives, so a hand edit of them does not outlast either. A deny ACE or a protected
-DACL you put by hand on a file inside `logs\` is not reset, and the service then fails to open it: delete the file and
-the service makes it again.
-
-On Windows 10 before version 1709 and Windows Server before 2019, `install` and `upgrade` can fail with "access denied"
-while another program, such as an antivirus scanner, has one of reverse-tunnel's files open: run the command again once
-that program has closed it.
+terminal (right-click Terminal or PowerShell, "Run as administrator"), without `sudo`: Windows' `sudo` opens a new
+window that closes before the output can be read. The service runs as `NT SERVICE\reverse-tunnel`, the host's files are
+in `%ProgramFiles%\reverse-tunnel` and `%ProgramData%\reverse-tunnel`, and `install` puts
+`%ProgramFiles%\reverse-tunnel` on the system `PATH`: open a new shell to run `reverse-tunnel` (on the desktop, sign out
+and in; an SSH session sees it at once). `install` edits the `PATH` as every installer does, by reading it and writing
+it back: another program that edits it at the same moment can lose one of the two edits, and running that program's
+installer again restores its entry. `install` and `uninstall` match an entry only if it equals the folder's full path
+exactly: one written another way (other case, a trailing backslash, `%ProgramFiles%`) is not ours, so `install` adds
+ours beside it and `uninstall` leaves it. `install` and `restart` reset the ACLs of what `run` reads (the binaries,
+`config.yaml`, `bridge.pem`, the two token files), the other files in the install folder, and the four folders (install,
+data, `secrets`, `logs`) to the ones `install` gives, so a hand edit of them does not outlast either. A deny ACE or a
+protected DACL you put by hand on a file inside `logs\` is not reset, and the service then fails to open it: delete the
+file and the service makes it again.
 
 ```powershell
 Invoke-WebRequest -Uri https://github.com/bindreams/reverse-tunnel/releases/latest/download/reverse-tunnel-x86_64-pc-windows-msvc.exe -OutFile reverse-tunnel.exe
@@ -315,21 +306,21 @@ succeeds. Revoking does not cut the host's current connection; `ctl revoke` prin
 **Windows**: `uninstall` also takes `%ProgramFiles%\reverse-tunnel` off the system `PATH`. `uninstall` refuses to run in
 a shell whose working directory is inside a folder it deletes: change to another directory first. A removal that cannot
 delete a running file (the binary, say) moves it to `%ProgramFiles%\.reverse-tunnel.*` and deletes it once it has
-exited; after a failed removal those files are deleted by the next successful one. A removal that succeeds also
-asks Windows to delete them at the next boot, in case the machine restarts first; if that request fails, the files stay
-until deleted by hand. The task deletes itself from Task Scheduler, but its `cmd.exe`, running as SYSTEM, stays until
-those files have exited and been deleted, then ends. If the machine restarts before `uninstall` returns,
-`%ProgramFiles%\reverse-tunnel-uninstall` and the task `reverse-tunnel-uninstall` may remain; running `uninstall`
-again, with any `reverse-tunnel` binary (the installed one may already be gone; if the path of the Program Files folder
-contains `;`, v0.1.5), removes them. A failed removal's message says why and names the command to finish it; its log is
-`%ProgramFiles%\reverse-tunnel-uninstall\uninstall.log`. A process that keeps one of the files `install` or `uninstall`
-deletes open without letting others delete it (an antivirus scan, a program that watches files, a shell whose working
-directory is in the install folder) makes them wait until it closes the file: they print one line that names the file,
-or the folder that holds it, and go on by themselves when it is closed. `install` prints the line on the console, and so
-does `uninstall` when the folder an earlier removal left, `%ProgramFiles%\reverse-tunnel-uninstall`, is held; a line
-about the install folder is in the removal log, whose path `uninstall` prints. The removal that `uninstall` starts waits
-for that folder the same way and prints nothing: if it does not finish, look for a process that holds a file in that
-folder (one that runs a file from it holds it as long as it runs) and stop it.
+exited; after a failed removal those files are deleted by the next successful one. A removal that succeeds also asks
+Windows to delete them at the next boot, in case the machine restarts first; if that request fails, the files stay until
+deleted by hand. The task deletes itself from Task Scheduler, but its `cmd.exe`, running as SYSTEM, stays until those
+files have exited and been deleted, then ends. If the machine restarts before `uninstall` returns,
+`%ProgramFiles%\reverse-tunnel-uninstall` and the task `reverse-tunnel-uninstall` may remain; running `uninstall` again,
+with any `reverse-tunnel` binary (the installed one may already be gone), removes them. A failed removal's message says
+why and names the command to finish it; its log is `%ProgramFiles%\reverse-tunnel-uninstall\uninstall.log`. A process
+that keeps one of the files `install` or `uninstall` deletes open without letting others delete it (an antivirus scan, a
+program that watches files, a shell whose working directory is in the install folder) makes them wait until it closes
+the file: they print one line that names the file, or the folder that holds it, and go on by themselves when it is
+closed. `install` prints the line on the console, and so does `uninstall` when the folder an earlier removal left,
+`%ProgramFiles%\reverse-tunnel-uninstall`, is held; a line about the install folder is in the removal log, whose path
+`uninstall` prints. The removal that `uninstall` starts waits for that folder the same way and prints nothing: if it
+does not finish, look for a process that holds a file in that folder (one that runs a file from it holds it as long as
+it runs) and stop it.
 
 - On Linux and macOS, if the removal is stopped while it runs (`systemctl stop` on its `reverse-tunnel-uninstall-*`
   unit, or a shutdown), run `sudo reverse-tunnel uninstall` again to finish it.
