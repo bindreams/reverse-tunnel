@@ -19,6 +19,8 @@ on:
       - .github/actions/defender-live/**
       - .github/actions/extract-archive/**
       - .github/scripts/**
+      - e2e/check_client.py
+      - e2e/readme.py
 
 # One dispatch at a time: GitHub lets two drafts share a tag, so concurrent runs could both pass the absence checks.
 concurrency:
@@ -152,9 +154,24 @@ jobs:
           set -euxo pipefail
           name="${ARCHIVE%.zip}"
           name="${name%.tar.gz}"
+          echo "WSTUNNEL_DIR=wstunnel/$name" >> "$GITHUB_ENV"
           # Assigned first, so that a failing exit status fails the step.
           out="$("wstunnel/$name/wstunnel" --version)"
           [[ "$out" == "wstunnel-cli $VERSION" ]]
+
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+
+      # As root, or the runner's Administrator: port 443 and the hosts file.
+      - name: The README's client commands work with this platform's ssh
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          set -euxo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+              uv run e2e/check_client.py "$WSTUNNEL_DIR"
+          else
+              sudo env "PATH=$PATH" uv run e2e/check_client.py "$WSTUNNEL_DIR"
+          fi
 
   release:
     name: Create draft release
