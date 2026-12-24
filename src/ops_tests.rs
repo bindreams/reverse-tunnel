@@ -213,29 +213,13 @@ fn status_says_when_the_log_cannot_be_read() {
     assert!(!text.contains("frpc log (last"), "{text}");
 }
 
-/// A host whose installed binary is a copy of `stub-frpc` in its `check` mode (`testbin/stub_frpc.rs`), which stands
-/// for what `run --check` does and passes only given `--check`, the spec's environment and `/`, with a running service
-/// and the restart marker; the check runs as the current user, which stands for the service account. `outcome` is the
-/// stub's `pass` or `fail`.
+/// A host with a running service, the restart marker and `test_stub::copy_checking` as its installed binary. The check
+/// runs as the current user, which stands for the service account.
 #[cfg(unix)]
 fn host_checked_by_stub(outcome: &str) -> (TempDir, Paths, Fake) {
     let (dir, paths) = host();
     fs::create_dir(&paths.bin_dir).unwrap();
-    let exe = service::exe(&paths);
-    crate::test_stub::copy_to(&exe);
-    let env: String = service::spec(&service::exe(&paths))
-        .unwrap()
-        .env
-        .iter()
-        .map(|(name, value)| format!("{name}={value}\n"))
-        .collect();
-    let env_file = paths.bin_dir.join("expected-env");
-    fs::write(&env_file, env).unwrap();
-    fs::write(
-        exe.with_extension("mode"),
-        format!("check {outcome} {}", env_file.display()),
-    )
-    .unwrap();
+    crate::test_stub::copy_checking(&paths, &service::exe(&paths), outcome);
     let manager = Fake::default();
     let spec = service::spec(&service::exe(&paths)).unwrap();
     manager.install(&spec, false).unwrap();

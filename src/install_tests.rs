@@ -669,15 +669,10 @@ fn restart_failure_is_reported_with_a_marker_that_cannot_be_written_back() {
     );
 }
 
-/// The binary being installed: a copy of `stub-frpc` whose `run --check` ends in `outcome`, `pass` or `fail`. The
-/// staged copy finds its mode in `stub.mode`.
+/// The binary being installed: a copy of `stub-frpc` whose `run --check` ends in `outcome`.
 fn new_binary(machine: &Machine, outcome: &str) -> PathBuf {
-    let bin = &machine.paths.bin_dir;
     let new = machine.dir.path().join("new-reverse-tunnel");
-    crate::test_stub::copy_to(&new);
-    let env_file = machine.dir.path().join("expected-env");
-    fs::write(&env_file, "").unwrap();
-    fs::write(bin.join("stub.mode"), format!("check {outcome} {}", env_file.display())).unwrap();
+    crate::test_stub::copy_checking(&machine.paths, &new, outcome);
     new
 }
 
@@ -772,7 +767,7 @@ fn a_passing_check_places_the_new_binary_and_leaves_no_staged_copy() {
 
     set_up(&manager, &machine.account, &machine.paths, &new, None, None, false).unwrap();
 
-    assert!(machine.dir.path().join("expected-env.ran").exists(), "the check ran");
+    assert!(machine.paths.bin_dir.join("expected-env.ran").exists(), "the check ran");
     assert_eq!(fs::read(service::exe(&machine.paths)).unwrap(), new.bytes);
     assert_eq!(staged_copies(&machine), Vec::<PathBuf>::new());
 }
