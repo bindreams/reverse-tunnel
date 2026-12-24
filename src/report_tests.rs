@@ -1,6 +1,8 @@
 use std::process::ExitStatus;
 
 use anyhow::Context;
+use tokio_tungstenite::tungstenite;
+use tokio_tungstenite::tungstenite::error::ProtocolError;
 
 use super::*;
 
@@ -50,4 +52,30 @@ fn a_goetia_error_wrapped_in_a_step_is_reported_with_its_stderr() {
 
     assert!(text.starts_with("uninstalling: removing the service"), "{text}");
     assert!(text.contains("boom"), "{text}");
+}
+
+#[test]
+fn a_cause_the_error_above_it_already_gives_is_written_once() {
+    let reset = tungstenite::Error::from(ProtocolError::ResetWithoutClosingHandshake);
+    let err = Err::<(), _>(reset).context("copying").unwrap_err();
+
+    assert_eq!(
+        report(&err),
+        "copying: WebSocket protocol error: Connection reset without closing handshake"
+    );
+}
+
+/// As cosca writes an error it adds a note to: the cause first, the note after it.
+#[test]
+fn a_cause_followed_by_a_note_is_written_once() {
+    let err = anyhow::anyhow!("refused").context("refused; the child was killed");
+
+    assert_eq!(report(&err), "refused; the child was killed");
+}
+
+#[test]
+fn a_cause_that_is_only_a_word_of_the_error_above_it_is_kept() {
+    let err = anyhow::anyhow!("timeout").context("reading timeout.txt");
+
+    assert_eq!(report(&err), "reading timeout.txt: timeout");
 }
