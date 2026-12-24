@@ -14,7 +14,6 @@ import json
 import os
 import re
 import secrets
-import shlex
 import shutil
 import signal
 import socket
@@ -34,6 +33,7 @@ from dotenv import dotenv_values
 from ctl.certs import make_cert
 from ctl.generate import FRPS_VHOST_SERVICE, alias_key
 from ctl.joincode import token_hash
+from readme import client_template, forward_command
 
 if os.environ.get("RT_E2E") != "1":
     pytest.skip("installs a service and edits /etc/hosts: CI's e2e job only (RT_E2E=1)", allow_module_level=True)
@@ -65,28 +65,6 @@ FRPS_404 = "The page you requested was not found"  # frps's answer for a name no
 def http_service(name: str, port: int) -> str:
     """The `services:` entry of config.yaml for an HTTP service named `name`."""
     return f"  {name}:\n    port: {port}\n    type: http\n"
-
-
-def readme_block(pattern: str, marker: str) -> str:
-    """What `pattern` captures in the README, where it must match exactly once and hold `marker`."""
-    blocks = re.findall(pattern, (ROOT / "README.md").read_text(), re.DOTALL | re.MULTILINE)
-    assert len(blocks) == 1, f"README.md must have exactly one block matching {pattern!r}, has {len(blocks)}"
-    assert marker in blocks[0], f"README's block lacks {marker!r}: it changed shape"
-    return blocks[0]
-
-
-def client_template() -> str:
-    """The README's only `ssh-config` fenced block, filled in for HOST on the bridge T."""
-    block = readme_block(r"^```ssh-config\n(.*?)^```$", "myhost")
-    return block.replace("myhost", HOST).replace("tunnel.example.com", T)
-
-
-def forward_command() -> tuple[list[str], int]:
-    """The README's port-forwarding `wstunnel client` command, aimed at HOST's ssh service, and its local port."""
-    name, local = "postgres.myhost.tunnel.example.com", "tcp://127.0.0.1:5432:"
-    block = readme_block(r"^```sh\n(wstunnel client [^\n]*)\n```$", name)
-    assert local in block, f"README's wstunnel command lacks {local!r}: it changed shape"
-    return shlex.split(block.replace(name, f"ssh.{HOST}.{T}")), 5432
 
 
 def run(*args, cwd=None, env=None, check=True, input=None) -> subprocess.CompletedProcess:
@@ -355,7 +333,7 @@ def stack(tmp_path_factory):
     ssh_dir.mkdir(mode=0o700, exist_ok=True)
     with open(ssh_dir / "authorized_keys", "a") as keys:
         keys.write(Path(f"{stack.key}.pub").read_text())
-    stack.ssh_config.write_text(client_template())
+    stack.ssh_config.write_text(client_template(HOST, T))
 
     installed = run("sudo", BUILT, "install", "--host", HOST, "--join", code).stdout
     # Applying the changes is announced before it happens, and the "installed!" line is the last.
@@ -459,7 +437,7 @@ def test_template_gives_up_on_an_unreachable_bridge(stack, registered):
 
 def test_forwarded_port_carries_a_tcp_service(stack, registered):
     """The README's command for a non-ssh service carries data both ways; the host's sshd stands in for the service."""
-    command, port = forward_command()
+    command, port = forward_command(f"ssh.{HOST}.{T}")
     cmd, env = stack.ssh_command("sha256sum")
     # ssh connects to the forwarded port itself. A command-line option wins over the config file's.
     cmd = [cmd[0], "-oProxyCommand=none", "-oHostName=127.0.0.1", f"-oPort={port}", *cmd[1:]]
