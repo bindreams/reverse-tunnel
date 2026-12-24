@@ -20,8 +20,10 @@
 # leaving Cargo.lock alone (the build fits it to the patched manifests); set rust_version to the newest patch release
 # of <new>'s RUST_VERSION; rewrite the patches with
 #   git format-patch --zero-commit --no-signature -o external/wstunnel/patches <new>..rt/<new>
-# Then a new release. A new release, of a new tag or a new revision, also moves its users: the release tag and version
-# in README.md's "Set up a client", and the URL, directory name and sha256 in the e2e job of .github/workflows/ci.yaml.
+# Then a new release. Before publishing one of a new tag, copy at least 10 GiB with scp from Windows through the draft's
+# wstunnel and compare the hashes: a stall can start only after several GiB, which CI's 32 MiB does not reach. A new
+# release, of a new tag or a new revision, also moves its users: the release tag and version in README.md's "Set up a
+# client", and the URL, directory name and sha256 in the e2e job of .github/workflows/ci.yaml.
 set -euo pipefail
 shopt -s inherit_errexit
 
