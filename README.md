@@ -105,7 +105,7 @@ Invoke-WebRequest -Uri https://github.com/bindreams/reverse-tunnel/releases/late
 Clients need [wstunnel](https://github.com/erebe/wstunnel) on their `PATH`:
 
 - **Windows (x64):** the build from this project's
-  [wstunnel-v11.1.0-1](https://github.com/bindreams/reverse-tunnel/releases/tag/wstunnel-v11.1.0-1) release.
+  [wstunnel-v11.1.0-2](https://github.com/bindreams/reverse-tunnel/releases/tag/wstunnel-v11.1.0-2) release.
   Upstream's Windows builds end the session when a single read of ssh's encrypted stream returns the byte `0x03`, and
   ignore ctrl+c while they retry a connection. The release adds the fix from
   [erebe/wstunnel#575](https://github.com/erebe/wstunnel/pull/575), which upstream has not released yet. It has no
